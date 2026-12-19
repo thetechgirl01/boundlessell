@@ -50,6 +50,12 @@ Authentication and persistent data should be introduced together so that ownersh
 - [x] Dashboard reflects saved active project data without fabricated research metrics.
 - [x] No usage restrictions, payments, subscriptions or AWS resources.
 
+## Milestone 3 UI refinement notes
+
+An authenticated account does not automatically receive a business profile, so the Expansion Projects page now loads businesses first, shows an explicit empty-business explanation, and links to business-profile creation. It does not call the project list endpoint when there is no business to attach.
+
+The `Not found.` message was caused by the project list request reaching an older Express process that predated the project routes. The current page converts that specific stale-API response into a restart instruction. A clean `npm run dev:full` start must be used after backend route changes.
+
 ## Registration incident verification
 
 The registration route was traced through the full local stack. Express and SQLite were healthy: a clean request through `http://localhost:5173/api/auth/register` returned JSON `201 Created`, inserted the user, and returned a one-time verification path. The defect was in `src/api.ts`: it unconditionally called `response.json()` and converted any non-JSON response into `{}`, after which the UI displayed the generic `Something went wrong.` message. A stale or incorrectly started Vite process can return an HTML fallback instead of proxying `/api`, which triggered that masking behavior in the browser.

@@ -74,4 +74,11 @@ describe('expansion projects', () => {
     assert.equal((await request(app).delete('/api/projects/unknown')).status, 401)
     assert.equal((await request(app).post('/api/projects/unknown/activate')).status, 401)
   })
+
+  it('returns an explicit empty business collection for a new authenticated account', async () => {
+    const agent = await authenticatedAgent('empty-business@example.com')
+    const response = await agent.get('/api/businesses')
+    assert.equal(response.status, 200)
+    assert.deepEqual(response.body.businesses, [])
+  })
 })

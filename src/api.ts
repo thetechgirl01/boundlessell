@@ -18,8 +18,9 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     throw new Error(`The API returned an invalid response (HTTP ${response.status}). Restart the local app with npm run dev:full.`)
   }
   if (!response.ok) {
-    const error = new Error(payload.error ?? `The request failed (HTTP ${response.status}).`) as Error & { status?: number; fields?: Record<string, string> }
+    const error = new Error(payload.error ?? `The request failed (HTTP ${response.status}).`) as Error & { status?: number; fields?: Record<string, string>; path?: string }
     error.status = response.status; error.fields = payload.fields
+    error.path = path
     throw error
   }
   return payload
