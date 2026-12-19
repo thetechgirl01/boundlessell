@@ -40,3 +40,22 @@ export function validateBusiness(input: Record<string, unknown>): ValidationErro
   if (business.products.length > 1000) errors.products = 'Keep products or services under 1,000 characters.'
   return errors
 }
+
+export const projectStatuses = ['planning', 'active', 'on_hold', 'completed'] as const
+export type ProjectStatus = typeof projectStatuses[number]
+
+export function normalizeProject(input: Record<string, unknown>): Record<string, string> {
+  const fields = ['projectName', 'description', 'originCountryCode', 'destinationCountryCode', 'industry', 'productCategory', 'productDescription', 'expansionObjective', 'status']
+  return Object.fromEntries(fields.map((field) => [field, stringValue(input[field])]))
+}
+
+export function validateProject(input: Record<string, unknown>): ValidationErrors {
+  const errors: ValidationErrors = {}
+  const project = normalizeProject(input)
+  if (project.projectName.length < 2 || project.projectName.length > 160) errors.projectName = 'Enter a project name.'
+  if (project.description.length > 2000) errors.description = 'Keep the description under 2,000 characters.'
+  if (project.productDescription.length > 2000) errors.productDescription = 'Keep the product description under 2,000 characters.'
+  if (project.expansionObjective.length > 1000) errors.expansionObjective = 'Keep the expansion objective under 1,000 characters.'
+  if (project.status && !projectStatuses.includes(project.status as ProjectStatus)) errors.status = 'Select a valid project status.'
+  return errors
+}

@@ -59,6 +59,35 @@ CREATE TABLE IF NOT EXISTS businesses (
 );
 
 CREATE INDEX IF NOT EXISTS businesses_owner_id_idx ON businesses(owner_id);
+
+CREATE TABLE IF NOT EXISTS projects (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  business_id TEXT NOT NULL REFERENCES businesses(id) ON DELETE RESTRICT,
+  project_name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  origin_country_code TEXT NOT NULL,
+  destination_country_code TEXT NOT NULL,
+  country_pair_identity TEXT NOT NULL,
+  industry TEXT NOT NULL DEFAULT '',
+  product_category TEXT NOT NULL DEFAULT '',
+  product_description TEXT NOT NULL DEFAULT '',
+  expansion_objective TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'planning' CHECK (status IN ('planning', 'active', 'on_hold', 'completed')),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (owner_id, business_id, project_name)
+);
+
+CREATE INDEX IF NOT EXISTS projects_owner_id_idx ON projects(owner_id);
+CREATE INDEX IF NOT EXISTS projects_business_id_idx ON projects(business_id);
+CREATE INDEX IF NOT EXISTS projects_country_pair_identity_idx ON projects(owner_id, country_pair_identity);
+
+CREATE TABLE IF NOT EXISTS active_projects (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  selected_at TEXT NOT NULL
+);
 `
 
 export function createDatabase(databasePath: string): Db {

@@ -9,8 +9,14 @@ Milestone 2 uses SQLite through `better-sqlite3`. The default database is `data/
 - `email_verification_tokens`: hashed one-time verification tokens and expiry.
 - `password_reset_tokens`: hashed one-time recovery tokens, expiry and consumption timestamp.
 - `businesses`: business profile fields owned by a user. The owner foreign key and owner-scoped queries support multiple businesses per user.
+- `projects`: directional expansion projects owned by a user and attached to that user's business. It stores separate origin/destination codes and a canonical country-pair identity. Project names are unique per owner/business.
+- `active_projects`: one selected project per user, with cascade cleanup when a project is deleted.
 
 Foreign keys are enabled and business/session/token rows are deleted when their user is deleted. No credentials or raw authentication tokens are persisted.
+
+## Project constraints
+
+Project status is constrained to `planning`, `active`, `on_hold` or `completed`. Project routes validate that country codes exist in the maintained ISO dataset, reject equal origin/destination countries, and calculate the canonical pair identity in application code. All project queries include the authenticated owner ID.
 
 ## Configuration
 

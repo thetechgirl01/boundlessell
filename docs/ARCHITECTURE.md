@@ -6,7 +6,7 @@ Milestone 2 adds a local Node/Express API and SQLite persistence beside the exis
 
 ## Target state
 
-The data model is designed around tenant ownership: `User` → `Business` → `ExpansionProject`, `ResearchRun`, `EvidenceClaim`, `Requirement`, `Document`, `RoadmapTask` and `Report`. Milestone 2 implements `User`, `Business`, `Session`, `EmailVerificationToken` and `PasswordResetToken` now, leaving the expansion tables for later milestones.
+The data model is designed around tenant ownership: `User` → `Business` → `ExpansionProject`, `ResearchRun`, `EvidenceClaim`, `Requirement`, `Document`, `RoadmapTask` and `Report`. Milestone 3 implements `User`, `Business`, `Session`, `EmailVerificationToken`, `PasswordResetToken`, `ExpansionProject` and `ActiveProject` now, leaving research tables for later milestones.
 
 Source retrieval and AI reasoning will be separate steps. Retrieval stores the source URL, title, relevant passage, retrieval timestamp and verification status. The model may summarize a stored passage, but it must not create a citation when retrieval failed.
 
@@ -23,6 +23,12 @@ Scheduled monitoring can be added with EventBridge and a server function after t
 - Observability: CloudWatch logs with request IDs and redacted errors.
 
 The local increment uses one coherent SQLite data layer and avoids an ORM or a second database service. A later AWS deployment can replace the persistence adapter without changing the domain model or API contracts.
+
+## Project and country decisions
+
+Projects keep origin and destination ISO alpha-2 codes separately because future research is directional. `countryPairIdentity` is a deterministic, sorted `CODE-CODE` value used only as the future billing/usage identity; no credits or payments are implemented. The country selector and backend validation use the maintained `countries-list` package. The browser consumes only name, ISO code, generated flag and search text fields.
+
+One `active_projects` row per user stores the selected project. Creating a first project selects it automatically. Deleting the active project selects the most recently updated remaining project, and deleting a project never deletes its business because the project-to-business foreign key uses `ON DELETE RESTRICT`.
 
 ## Authentication decisions
 

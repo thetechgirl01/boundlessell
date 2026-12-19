@@ -2,7 +2,8 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import { randomUUID } from 'node:crypto'
 import type { Db } from './db.js'
 import { createOpaqueToken, futureIso, hashPassword, hashToken, isFuture, nowIso, verifyPassword } from './security.js'
-import { normalizeBusiness, stringValue, validateBusiness, validateProfile, validateRegistration } from './validation.js'
+import { normalizeBusiness, normalizeProject, stringValue, validateBusiness, validateProfile, validateProject, validateRegistration } from './validation.js'
+import { countryPairIdentity, getCountry, isCountryCode } from '../shared/countries.js'
 
 type UserRow = { id: string; full_name: string; email: string; email_verified: number; created_at: string; updated_at: string }
 type AppOptions = { database: Db; isProduction?: boolean }
@@ -64,6 +65,24 @@ function getBusiness(database: Db, userId: string, businessId: string) {
 
 function publicBusiness(business: Record<string, string>) {
   return { id: business.id, businessName: business.business_name, description: business.description, industry: business.industry, businessType: business.business_type, website: business.website, country: business.country, location: business.location, products: business.products, stage: business.stage, createdAt: business.created_at, updatedAt: business.updated_at }
+}
+
+function publicProject(project: Record<string, string>) {
+  return {
+    id: project.id, businessId: project.business_id, businessName: project.business_name, projectName: project.project_name,
+    description: project.description, originCountryCode: project.origin_country_code, destinationCountryCode: project.destination_country_code,
+    originCountryName: getCountry(project.origin_country_code)?.name ?? project.origin_country_code,
+    destinationCountryName: getCountry(project.destination_country_code)?.name ?? project.destination_country_code,
+    countryPairIdentity: project.country_pair_identity, industry: project.industry, productCategory: project.product_category,
+    productDescription: project.product_description, expansionObjective: project.expansion_objective, status: project.status,
+    createdAt: project.created_at, updatedAt: project.updated_at,
+  }
+}
+
+const projectSelect = 'SELECT p.id, p.owner_id, p.business_id, b.business_name, p.project_name, p.description, p.origin_country_code, p.destination_country_code, p.country_pair_identity, p.industry, p.product_category, p.product_description, p.expansion_objective, p.status, p.created_at, p.updated_at FROM projects p JOIN businesses b ON b.id = p.business_id'
+
+function getProject(database: Db, userId: string, projectId: string) {
+  return database.prepare(`${projectSelect} WHERE p.id = ? AND p.owner_id = ?`).get(projectId, userId) as Record<string, string> | undefined
 }
 
 function errorResponse(response: Response, status: number, message: string, fields?: Record<string, string>) {
@@ -184,6 +203,86 @@ export function createApp({ database, isProduction = false }: AppOptions) {
     database.prepare('UPDATE users SET full_name = ?, updated_at = ? WHERE id = ?').run(stringValue(request.body.fullName), now, request.user!.id)
     const user = database.prepare('SELECT id, full_name, email, email_verified, created_at, updated_at FROM users WHERE id = ?').get(request.user!.id) as UserRow
     return response.json({ user: publicUser(user) })
+  })
+
+  app.get('/api/projects', auth, (request: AuthRequest, response) => {
+    const projects = database.prepare(`${projectSelect} WHERE p.owner_id = ? ORDER BY p.updated_at DESC`).all(request.user!.id) as Record<string, string>[]
+    const active = database.prepare('SELECT project_id FROM active_projects WHERE user_id = ?').get(request.user!.id) as { project_id: string } | undefined
+    return response.json({ projects: projects.map(publicProject), activeProjectId: active?.project_id ?? null })
+  })
+
+  app.get('/api/projects/:id', auth, (request: AuthRequest, response) => {
+    const project = getProject(database, request.user!.id, stringValue(request.params.id))
+    if (!project) return errorResponse(response, 404, 'Project not found.')
+    return response.json({ project: publicProject(project) })
+  })
+
+  app.post('/api/projects', auth, (request: AuthRequest, response) => {
+    const input = request.body && typeof request.body === 'object' ? request.body as Record<string, unknown> : {}
+    const fields = validateProject(input)
+    const businessId = stringValue(input.businessId)
+    if (!businessId) fields.businessId = 'Select a business for this project.'
+    const business = businessId ? database.prepare('SELECT id FROM businesses WHERE id = ? AND owner_id = ?').get(businessId, request.user!.id) : undefined
+    if (!business && businessId) fields.businessId = 'Select one of your businesses.'
+    const project = normalizeProject(input)
+    if (!isCountryCode(project.originCountryCode)) fields.originCountryCode = 'Select a valid origin country.'
+    if (!isCountryCode(project.destinationCountryCode)) fields.destinationCountryCode = 'Select a valid destination country.'
+    if (project.originCountryCode && project.destinationCountryCode && project.originCountryCode.toUpperCase() === project.destinationCountryCode.toUpperCase()) fields.destinationCountryCode = 'Origin and destination must be different countries.'
+    if (Object.keys(fields).length) return errorResponse(response, 400, 'Check the highlighted project fields.', fields)
+    let pairIdentity: string
+    try { pairIdentity = countryPairIdentity(project.originCountryCode, project.destinationCountryCode) } catch { return errorResponse(response, 400, 'Select two different valid countries.') }
+    const id = randomUUID(); const now = nowIso(); const status = project.status || 'planning'
+    try {
+      database.transaction(() => {
+        database.prepare('INSERT INTO projects (id, owner_id, business_id, project_name, description, origin_country_code, destination_country_code, country_pair_identity, industry, product_category, product_description, expansion_objective, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(id, request.user!.id, businessId, project.projectName, project.description, project.originCountryCode.toUpperCase(), project.destinationCountryCode.toUpperCase(), pairIdentity, project.industry, project.productCategory, project.productDescription, project.expansionObjective, status, now, now)
+        const existingActive = database.prepare('SELECT project_id FROM active_projects WHERE user_id = ?').get(request.user!.id)
+        if (!existingActive) database.prepare('INSERT INTO active_projects (user_id, project_id, selected_at) VALUES (?, ?, ?)').run(request.user!.id, id, now)
+      })()
+    } catch (error) {
+      if (error instanceof Error && error.message.includes('UNIQUE')) return errorResponse(response, 409, 'A project with this name already exists for that business.')
+      console.error('[projects.create] database operation failed:', error instanceof Error ? error.message : 'unknown error')
+      return errorResponse(response, 500, 'We could not create the project. Check the local API logs and try again.')
+    }
+    return response.status(201).json({ project: publicProject(getProject(database, request.user!.id, id)!), activeProjectId: (database.prepare('SELECT project_id FROM active_projects WHERE user_id = ?').get(request.user!.id) as { project_id: string } | undefined)?.project_id ?? id })
+  })
+
+  app.patch('/api/projects/:id', auth, (request: AuthRequest, response) => {
+    const projectId = stringValue(request.params.id)
+    const existing = getProject(database, request.user!.id, projectId)
+    if (!existing) return errorResponse(response, 404, 'Project not found.')
+    const input = { projectName: existing.project_name, description: existing.description, originCountryCode: existing.origin_country_code, destinationCountryCode: existing.destination_country_code, industry: existing.industry, productCategory: existing.product_category, productDescription: existing.product_description, expansionObjective: existing.expansion_objective, status: existing.status, ...(request.body ?? {}) } as Record<string, unknown>
+    const fields = validateProject(input); const project = normalizeProject(input)
+    if (!isCountryCode(project.originCountryCode)) fields.originCountryCode = 'Select a valid origin country.'
+    if (!isCountryCode(project.destinationCountryCode)) fields.destinationCountryCode = 'Select a valid destination country.'
+    if (project.originCountryCode.toUpperCase() === project.destinationCountryCode.toUpperCase()) fields.destinationCountryCode = 'Origin and destination must be different countries.'
+    if (Object.keys(fields).length) return errorResponse(response, 400, 'Check the highlighted project fields.', fields)
+    let pairIdentity: string
+    try { pairIdentity = countryPairIdentity(project.originCountryCode, project.destinationCountryCode) } catch { return errorResponse(response, 400, 'Select two different valid countries.') }
+    try {
+      database.prepare('UPDATE projects SET project_name = ?, description = ?, origin_country_code = ?, destination_country_code = ?, country_pair_identity = ?, industry = ?, product_category = ?, product_description = ?, expansion_objective = ?, status = ?, updated_at = ? WHERE id = ? AND owner_id = ?').run(project.projectName, project.description, project.originCountryCode.toUpperCase(), project.destinationCountryCode.toUpperCase(), pairIdentity, project.industry, project.productCategory, project.productDescription, project.expansionObjective, project.status || 'planning', nowIso(), projectId, request.user!.id)
+    } catch (error) {
+      if (error instanceof Error && error.message.includes('UNIQUE')) return errorResponse(response, 409, 'A project with this name already exists for that business.')
+      console.error('[projects.update] database operation failed:', error instanceof Error ? error.message : 'unknown error')
+      return errorResponse(response, 500, 'We could not update the project. Check the local API logs and try again.')
+    }
+    return response.json({ project: publicProject(getProject(database, request.user!.id, projectId)!) })
+  })
+
+  app.delete('/api/projects/:id', auth, (request: AuthRequest, response) => {
+    const projectId = stringValue(request.params.id)
+    if (!getProject(database, request.user!.id, projectId)) return errorResponse(response, 404, 'Project not found.')
+    database.prepare('DELETE FROM projects WHERE id = ? AND owner_id = ?').run(projectId, request.user!.id)
+    const nextActive = database.prepare('SELECT id FROM projects WHERE owner_id = ? ORDER BY updated_at DESC LIMIT 1').get(request.user!.id) as { id: string } | undefined
+    if (nextActive) database.prepare('INSERT OR REPLACE INTO active_projects (user_id, project_id, selected_at) VALUES (?, ?, ?)').run(request.user!.id, nextActive.id, nowIso())
+    else database.prepare('DELETE FROM active_projects WHERE user_id = ?').run(request.user!.id)
+    return response.json({ message: 'Project deleted.', activeProjectId: nextActive?.id ?? null })
+  })
+
+  app.post('/api/projects/:id/activate', auth, (request: AuthRequest, response) => {
+    const projectId = stringValue(request.params.id)
+    if (!getProject(database, request.user!.id, projectId)) return errorResponse(response, 404, 'Project not found.')
+    database.prepare('INSERT OR REPLACE INTO active_projects (user_id, project_id, selected_at) VALUES (?, ?, ?)').run(request.user!.id, projectId, nowIso())
+    return response.json({ activeProjectId: projectId })
   })
 
   app.get('/api/businesses', auth, (request: AuthRequest, response) => {

@@ -1,5 +1,7 @@
 export type User = { id: string; fullName: string; email: string; emailVerified: boolean; createdAt: string; updatedAt: string }
 export type Business = { id: string; businessName: string; description: string; industry: string; businessType: string; website: string; country: string; location: string; products: string; stage: string; createdAt: string; updatedAt: string }
+export type ProjectStatus = 'planning' | 'active' | 'on_hold' | 'completed'
+export type Project = { id: string; businessId: string; businessName: string; projectName: string; description: string; originCountryCode: string; destinationCountryCode: string; originCountryName: string; destinationCountryName: string; countryPairIdentity: string; industry: string; productCategory: string; productDescription: string; expansionObjective: string; status: ProjectStatus; createdAt: string; updatedAt: string }
 
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
   let response: Response
@@ -25,4 +27,8 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
 
 export function formatDate(value: string): string {
   return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(value))
+}
+
+export async function listProjects(): Promise<{ projects: Project[]; activeProjectId: string | null }> {
+  return api('/api/projects')
 }
