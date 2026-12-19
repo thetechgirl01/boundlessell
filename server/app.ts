@@ -1,0 +1,207 @@
+import express, { type NextFunction, type Request, type Response } from 'express'
+import { randomUUID } from 'node:crypto'
+import type { Db } from './db.js'
+import { createOpaqueToken, futureIso, hashPassword, hashToken, isFuture, nowIso, verifyPassword } from './security.js'
+import { normalizeBusiness, stringValue, validateBusiness, validateProfile, validateRegistration } from './validation.js'
+
+type UserRow = { id: string; full_name: string; email: string; email_verified: number; created_at: string; updated_at: string }
+type AppOptions = { database: Db; isProduction?: boolean }
+type AuthRequest = Request & { user?: UserRow }
+
+const SESSION_COOKIE = 'borderless_session'
+const SESSION_MINUTES = 60 * 24 * 14
+
+function publicUser(user: UserRow) {
+  return { id: user.id, fullName: user.full_name, email: user.email, emailVerified: Boolean(user.email_verified), createdAt: user.created_at, updatedAt: user.updated_at }
+}
+
+function readCookie(request: Request, name: string): string | undefined {
+  const header = request.headers.cookie
+  if (!header) return undefined
+  const part = header.split(';').map((value) => value.trim()).find((value) => value.startsWith(`${name}=`))
+  return part ? decodeURIComponent(part.slice(name.length + 1)) : undefined
+}
+
+function setSessionCookie(response: Response, token: string, isProduction: boolean): void {
+  response.cookie(SESSION_COOKIE, token, { httpOnly: true, sameSite: 'lax', secure: isProduction, maxAge: SESSION_MINUTES * 60 * 1000, path: '/' })
+}
+
+function clearSessionCookie(response: Response, isProduction: boolean): void {
+  response.clearCookie(SESSION_COOKIE, { httpOnly: true, sameSite: 'lax', secure: isProduction, path: '/' })
+}
+
+function issueSession(database: Db, userId: string): string {
+  const rawToken = createOpaqueToken()
+  const now = nowIso()
+  database.prepare('INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)').run(hashToken(rawToken), userId, futureIso(SESSION_MINUTES), now)
+  return rawToken
+}
+
+function getUserFromRequest(request: Request, database: Db): UserRow | undefined {
+  const rawToken = readCookie(request, SESSION_COOKIE)
+  if (!rawToken) return undefined
+  const session = database.prepare('SELECT user_id, expires_at FROM sessions WHERE token_hash = ?').get(hashToken(rawToken)) as { user_id: string; expires_at: string } | undefined
+  if (!session) return undefined
+  if (!isFuture(session.expires_at)) {
+    database.prepare('DELETE FROM sessions WHERE token_hash = ?').run(hashToken(rawToken))
+    return undefined
+  }
+  return database.prepare('SELECT id, full_name, email, email_verified, created_at, updated_at FROM users WHERE id = ?').get(session.user_id) as UserRow | undefined
+}
+
+function requireAuth(database: Db) {
+  return (request: AuthRequest, response: Response, next: NextFunction) => {
+    const user = getUserFromRequest(request, database)
+    if (!user) return response.status(401).json({ error: 'You need to sign in to continue.' })
+    request.user = user
+    return next()
+  }
+}
+
+function getBusiness(database: Db, userId: string, businessId: string) {
+  return database.prepare('SELECT id, business_name, description, industry, business_type, website, country, location, products, stage, created_at, updated_at FROM businesses WHERE id = ? AND owner_id = ?').get(businessId, userId) as Record<string, string> | undefined
+}
+
+function publicBusiness(business: Record<string, string>) {
+  return { id: business.id, businessName: business.business_name, description: business.description, industry: business.industry, businessType: business.business_type, website: business.website, country: business.country, location: business.location, products: business.products, stage: business.stage, createdAt: business.created_at, updatedAt: business.updated_at }
+}
+
+function errorResponse(response: Response, status: number, message: string, fields?: Record<string, string>) {
+  return response.status(status).json({ error: message, ...(fields ? { fields } : {}) })
+}
+
+export function createApp({ database, isProduction = false }: AppOptions) {
+  const app = express()
+  const authAttempts = new Map<string, { count: number; resetAt: number }>()
+  const authRateLimit = (request: Request, response: Response, next: NextFunction) => {
+    const key = request.ip || 'local'
+    const now = Date.now()
+    const current = authAttempts.get(key)
+    if (!current || current.resetAt <= now) authAttempts.set(key, { count: 1, resetAt: now + 15 * 60 * 1000 })
+    else current.count += 1
+    const updated = authAttempts.get(key)!
+    if (updated.count > 30) return response.status(429).json({ error: 'Too many authentication attempts. Try again later.' })
+    return next()
+  }
+  app.disable('x-powered-by')
+  app.use(express.json({ limit: '100kb' }))
+  app.use((_request, response, next) => { response.setHeader('X-Content-Type-Options', 'nosniff'); response.setHeader('X-Frame-Options', 'DENY'); response.setHeader('Referrer-Policy', 'same-origin'); next() })
+
+  const auth = requireAuth(database)
+
+  app.get('/api/health', (_request, response) => response.json({ ok: true }))
+
+  app.post('/api/auth/register', authRateLimit, (request, response) => {
+    const input = request.body && typeof request.body === 'object' ? request.body as Record<string, unknown> : {}
+    const fields = validateRegistration(input)
+    if (Object.keys(fields).length) return errorResponse(response, 400, 'Check the highlighted fields.', fields)
+    const email = stringValue(input.email).toLowerCase()
+    const existing = database.prepare('SELECT id FROM users WHERE email = ?').get(email)
+    if (existing) return errorResponse(response, 409, 'An account with that email already exists.')
+    const userId = randomUUID()
+    const now = nowIso()
+    database.prepare('INSERT INTO users (id, full_name, email, password_hash, email_verified, created_at, updated_at) VALUES (?, ?, ?, ?, 0, ?, ?)').run(userId, stringValue(input.fullName), email, hashPassword(String(input.password)), now, now)
+    const verificationToken = createOpaqueToken()
+    database.prepare('INSERT INTO email_verification_tokens (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)').run(hashToken(verificationToken), userId, futureIso(60), now)
+    const payload: Record<string, unknown> = { message: 'Account created. Verify your email before signing in.', verificationRequired: true }
+    if (!isProduction) payload.developmentVerificationUrl = `/api/auth/verify-email?token=${encodeURIComponent(verificationToken)}`
+    return response.status(201).json(payload)
+  })
+
+  app.get('/api/auth/verify-email', (request, response) => {
+    const token = stringValue(request.query.token)
+    if (!token) return errorResponse(response, 400, 'The verification link is invalid.')
+    const row = database.prepare('SELECT user_id, expires_at FROM email_verification_tokens WHERE token_hash = ?').get(hashToken(token)) as { user_id: string; expires_at: string } | undefined
+    if (!row || !isFuture(row.expires_at)) return errorResponse(response, 400, 'This verification link is invalid or expired.')
+    const now = nowIso()
+    database.transaction(() => {
+      database.prepare('UPDATE users SET email_verified = 1, updated_at = ? WHERE id = ?').run(now, row.user_id)
+      database.prepare('DELETE FROM email_verification_tokens WHERE token_hash = ?').run(hashToken(token))
+    })()
+    return response.json({ message: 'Email verified. You can now sign in.' })
+  })
+
+  app.post('/api/auth/login', authRateLimit, (request, response) => {
+    const email = stringValue(request.body?.email).toLowerCase()
+    const password = typeof request.body?.password === 'string' ? request.body.password : ''
+    const userWithPassword = database.prepare('SELECT id, full_name, email, password_hash, email_verified, created_at, updated_at FROM users WHERE email = ?').get(email) as (UserRow & { password_hash: string }) | undefined
+    if (!userWithPassword || !verifyPassword(password, userWithPassword.password_hash)) return errorResponse(response, 401, 'Email or password is incorrect.')
+    if (!userWithPassword.email_verified) return errorResponse(response, 403, 'Verify your email before signing in.')
+    const token = issueSession(database, userWithPassword.id)
+    setSessionCookie(response, token, isProduction)
+    return response.json({ user: publicUser(userWithPassword) })
+  })
+
+  app.post('/api/auth/logout', (request, response) => {
+    const token = readCookie(request, SESSION_COOKIE)
+    if (token) database.prepare('DELETE FROM sessions WHERE token_hash = ?').run(hashToken(token))
+    clearSessionCookie(response, isProduction)
+    return response.json({ message: 'Signed out.' })
+  })
+
+  app.get('/api/auth/me', auth, (request: AuthRequest, response) => response.json({ user: publicUser(request.user!) }))
+
+  app.post('/api/auth/password-recovery/request', authRateLimit, (request, response) => {
+    const email = stringValue(request.body?.email).toLowerCase()
+    const user = database.prepare('SELECT id FROM users WHERE email = ?').get(email) as { id: string } | undefined
+    const payload: Record<string, unknown> = { message: 'If an account exists for that email, recovery instructions will be sent.' }
+    if (user) {
+      const token = createOpaqueToken()
+      database.prepare('INSERT INTO password_reset_tokens (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)').run(hashToken(token), user.id, futureIso(30), nowIso())
+      if (!isProduction) payload.developmentResetUrl = `/reset-password?token=${encodeURIComponent(token)}`
+    }
+    return response.json(payload)
+  })
+
+  app.post('/api/auth/password-recovery/reset', authRateLimit, (request, response) => {
+    const token = stringValue(request.body?.token)
+    const password = typeof request.body?.password === 'string' ? request.body.password : ''
+    if (password.length < 12) return errorResponse(response, 400, 'Use at least 12 characters for your password.')
+    const row = database.prepare('SELECT user_id, expires_at, used_at FROM password_reset_tokens WHERE token_hash = ?').get(hashToken(token)) as { user_id: string; expires_at: string; used_at: string | null } | undefined
+    if (!row || row.used_at || !isFuture(row.expires_at)) return errorResponse(response, 400, 'This recovery link is invalid or expired.')
+    const now = nowIso()
+    database.transaction(() => {
+      database.prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?').run(hashPassword(password), now, row.user_id)
+      database.prepare('UPDATE password_reset_tokens SET used_at = ? WHERE token_hash = ?').run(now, hashToken(token))
+      database.prepare('DELETE FROM sessions WHERE user_id = ?').run(row.user_id)
+    })()
+    return response.json({ message: 'Password updated. You can now sign in.' })
+  })
+
+  app.get('/api/profile', auth, (request: AuthRequest, response) => response.json({ user: publicUser(request.user!) }))
+  app.patch('/api/profile', auth, (request: AuthRequest, response) => {
+    const fields = validateProfile(request.body ?? {})
+    if (Object.keys(fields).length) return errorResponse(response, 400, 'Check the highlighted fields.', fields)
+    const now = nowIso()
+    database.prepare('UPDATE users SET full_name = ?, updated_at = ? WHERE id = ?').run(stringValue(request.body.fullName), now, request.user!.id)
+    const user = database.prepare('SELECT id, full_name, email, email_verified, created_at, updated_at FROM users WHERE id = ?').get(request.user!.id) as UserRow
+    return response.json({ user: publicUser(user) })
+  })
+
+  app.get('/api/businesses', auth, (request: AuthRequest, response) => {
+    const businesses = database.prepare('SELECT id, business_name, description, industry, business_type, website, country, location, products, stage, created_at, updated_at FROM businesses WHERE owner_id = ? ORDER BY created_at DESC').all(request.user!.id) as Record<string, string>[]
+    return response.json({ businesses: businesses.map(publicBusiness) })
+  })
+
+  app.post('/api/businesses', auth, (request: AuthRequest, response) => {
+    const fields = validateBusiness(request.body ?? {})
+    if (Object.keys(fields).length) return errorResponse(response, 400, 'Check the highlighted fields.', fields)
+    const business = normalizeBusiness(request.body)
+    const id = randomUUID(); const now = nowIso()
+    database.prepare('INSERT INTO businesses (id, owner_id, business_name, description, industry, business_type, website, country, location, products, stage, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(id, request.user!.id, business.businessName, business.description, business.industry, business.businessType, business.website, business.country, business.location, business.products, business.stage, now, now)
+    return response.status(201).json({ business: publicBusiness(getBusiness(database, request.user!.id, id)!) })
+  })
+
+  app.patch('/api/businesses/:id', auth, (request: AuthRequest, response) => {
+    const businessId = stringValue(request.params.id)
+    const fields = validateBusiness(request.body ?? {})
+    if (Object.keys(fields).length) return errorResponse(response, 400, 'Check the highlighted fields.', fields)
+    if (!getBusiness(database, request.user!.id, businessId)) return errorResponse(response, 404, 'Business not found.')
+    const business = normalizeBusiness(request.body); const now = nowIso()
+    database.prepare('UPDATE businesses SET business_name = ?, description = ?, industry = ?, business_type = ?, website = ?, country = ?, location = ?, products = ?, stage = ?, updated_at = ? WHERE id = ? AND owner_id = ?').run(business.businessName, business.description, business.industry, business.businessType, business.website, business.country, business.location, business.products, business.stage, now, businessId, request.user!.id)
+    return response.json({ business: publicBusiness(getBusiness(database, request.user!.id, businessId)!) })
+  })
+
+  app.use((_request, response) => response.status(404).json({ error: 'Not found.' }))
+  return app
+}

@@ -5,11 +5,17 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
-    "preview": "vite preview"
+    "dev:server": "tsx server/index.ts",
+    "dev:full": "concurrently \"npm run dev:server\" \"npm run dev\"",
+    "typecheck": "tsc -b && tsc -p tsconfig.server.json --noEmit",
+    "build": "npm run typecheck && vite build",
+    "preview": "vite preview",
+    "test:server": "tsx --test server/**/*.test.ts"
   },
   "dependencies": {
     "@vitejs/plugin-react": "latest",
+    "better-sqlite3": "latest",
+    "express": "latest",
     "lucide-react": "latest",
     "react": "latest",
     "react-dom": "latest",
@@ -17,7 +23,14 @@
     "vite": "latest"
   },
   "devDependencies": {
+    "@types/better-sqlite3": "latest",
+    "@types/express": "latest",
     "@types/react": "^19.3.4",
-    "@types/react-dom": "^19.3.0"
+    "@types/react-dom": "^19.3.0",
+    "@types/node": "latest",
+    "concurrently": "latest",
+    "supertest": "latest",
+    "tsx": "latest",
+    "@types/supertest": "latest"
   }
 }

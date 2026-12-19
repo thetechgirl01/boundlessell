@@ -2,7 +2,7 @@
 
 Borderless Sell is an evidence-driven intelligence workspace for businesses preparing to expand into international markets. The initial product focus is cosmetics and skincare businesses operating between Nigeria, Canada, the United Kingdom and the European Union.
 
-This repository currently contains Milestone 1: the local-first product foundation and dashboard shell. It is intentionally free of fabricated market statistics, regulatory claims, customer metrics and credentials. Research, compliance, trade calculations, document storage and AI features will be connected in later milestones behind server-side services.
+This repository currently contains Milestone 2: a local-first product foundation with functional authentication, account profiles and business profiles. It is intentionally free of fabricated market statistics, regulatory claims, customer metrics and credentials. Research, compliance, trade calculations, document storage and AI features will be connected in later milestones behind server-side services.
 
 ## Product direction
 
@@ -18,11 +18,10 @@ The platform is designed around one expansion project:
 
 - React, TypeScript and Vite for the local web application.
 - Tailwind-compatible design tokens are represented in CSS now; a utility layer can be added when the component surface is larger.
-- AWS Amplify Hosting for deployment.
-- Amazon Cognito / Amplify Auth for identity.
-- Amplify Data backed by a relational model for business, projects, findings and roadmap data.
-- Amplify Storage / Amazon S3 for private documents.
+- Express and SQLite for the local API, accounts and business data in the current milestone.
+- Node's built-in `scrypt` and opaque database-backed cookies for local identity and sessions.
 - Server-side TypeScript functions for source retrieval, AI orchestration, document analysis and PDF generation.
+- AWS deployment and managed identity are deliberately not configured in Milestone 2.
 - OpenAI is an optional server-side provider behind an adapter; no API key belongs in the browser.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/PRODUCT_REQUIREMENTS.md](docs/PRODUCT_REQUIREMENTS.md) and [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for the working design and next milestones.
@@ -33,26 +32,28 @@ Prerequisites: Node.js 20+ and npm 10+.
 
 ```bash
 npm install
-npm run dev
+npm run dev:full
 ```
 
-The application starts at the local Vite URL shown in the terminal. The current shell uses local prototype data only. No AWS resources or paid services are created by this repository state.
+This starts the local API on `http://127.0.0.1:3001` and the Vite client on the local URL shown in the terminal. Authentication and business data persist in `data/boundlessell.sqlite`. No AWS resources or paid services are created by this repository state.
 
 Useful commands:
 
 ```bash
 npm run build
 npm run preview
+npm run typecheck
+npm run test:server
 ```
 
 For a reproducible clean install, use `npm ci` after cloning; the committed `package-lock.json` is the source of truth for resolved versions.
 
 ## Environment and security
 
-There are no required environment variables in Milestone 1. Future server integrations must use a non-committed `.env.local` file and a documented `.env.example`. Never put Cognito secrets, database credentials or AI provider keys in frontend code or commit them to Git.
+The defaults in `.env.example` are sufficient for local development. Use a non-committed `.env.local` for overrides. Never put database credentials, session secrets or AI provider keys in frontend code or commit them to Git. Local email verification and recovery use development links returned by the local API; no email is sent.
 
 ## Status
 
-Implemented: repository audit, architecture documentation, design tokens, responsive application shell, dashboard navigation and honest empty/preview states.
+Implemented: responsive application shell, authentication, secure local sessions, email verification/recovery test flows, user profiles, owner-scoped business profiles and backend tests.
 
-Next: authentication and business profiles, then project creation and persistent data.
+Next: expansion project creation and persistent research data.

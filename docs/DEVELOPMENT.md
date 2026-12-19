@@ -28,3 +28,13 @@ The local Vite server responded successfully on `http://localhost:5173/` and ret
 ## Next implementation decisions
 
 Authentication and persistent data should be introduced together so that ownership rules exist before business records or uploads are exposed. Use schema validation at the function boundary and test owner isolation before adding AI or external retrieval.
+
+## Milestone 2 acceptance
+
+- [x] Local Express API and SQLite persistence.
+- [x] Registration, local email verification, login, logout and recovery flows.
+- [x] Secure scrypt password hashing and opaque HttpOnly session cookies.
+- [x] Persistent user profile view/update.
+- [x] Multiple-business data model with create, list and update screens.
+- [x] Backend ownership enforcement and authentication tests.
+- [x] No AWS resources, Amplify configuration or deployment.

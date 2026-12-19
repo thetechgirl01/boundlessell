@@ -2,24 +2,32 @@
 
 ## Current state
 
-Milestone 1 is a browser-only React/Vite shell using local, explicitly labelled preview data. It proves the navigation and visual language without pretending that research or compliance data has been retrieved.
+Milestone 2 adds a local Node/Express API and SQLite persistence beside the existing React/Vite client. The client uses Vite's `/api` development proxy; the API owns authentication, validation and authorization. No AWS services or external identity providers are used.
 
 ## Target state
 
-The web client will authenticate with Cognito through Amplify Auth and call server-side functions for all sensitive operations. The data model is designed around tenant ownership: `User` → `Business` → `ExpansionProject` → `ResearchRun`, `EvidenceClaim`, `Requirement`, `Document`, `RoadmapTask` and `Report`.
+The data model is designed around tenant ownership: `User` → `Business` → `ExpansionProject`, `ResearchRun`, `EvidenceClaim`, `Requirement`, `Document`, `RoadmapTask` and `Report`. Milestone 2 implements `User`, `Business`, `Session`, `EmailVerificationToken` and `PasswordResetToken` now, leaving the expansion tables for later milestones.
 
 Source retrieval and AI reasoning will be separate steps. Retrieval stores the source URL, title, relevant passage, retrieval timestamp and verification status. The model may summarize a stored passage, but it must not create a citation when retrieval failed.
 
-Private uploads use S3 object keys scoped by business/project ownership. Every read and write enforces the authenticated subject and business membership on the server. OpenAI credentials, document extraction and PDF generation remain server-side.
+Private uploads will use S3 object keys scoped by business/project ownership in a future deployment. Every current business read and write enforces the authenticated user ID in the SQL query. OpenAI credentials, document extraction and PDF generation remain server-side.
 
 Scheduled monitoring can be added with EventBridge and a server function after the supported source registry is defined. It should create a review item first; it must not notify users from an unverified model guess.
 
 ## Boundaries
 
 - Client: presentation, forms, optimistic UI and accessible navigation.
-- Auth/data: Amplify Auth and Amplify Data with owner/group authorization.
+- Auth/data: local Express endpoints, SQLite and owner-scoped SQL queries for Milestone 2.
 - Server functions: retrieval adapters, validation, AI orchestration, reports and audit events.
-- Storage: Amplify Storage/S3 with private access paths.
+- Storage: local database now; private object storage is a later boundary.
 - Observability: CloudWatch logs with request IDs and redacted errors.
 
-The first production increment should use one coherent Amplify data layer and avoid adding a second ORM or a separate database service without a measured need.
+The local increment uses one coherent SQLite data layer and avoids an ORM or a second database service. A later AWS deployment can replace the persistence adapter without changing the domain model or API contracts.
+
+## Authentication decisions
+
+- Passwords use Node's built-in `scryptSync` with a random salt and constant-time comparison.
+- Sessions are random opaque tokens. Only a SHA-256 token hash is stored in SQLite; the raw token is sent in an `HttpOnly`, `SameSite=Lax` cookie.
+- Sessions expire after 14 days and are deleted on logout, password reset, or expiry.
+- Local email verification and recovery return one-time development links in the API response. A production email provider is intentionally not configured; production mode omits those links.
+- Authentication endpoints have a small in-memory rate limiter for local abuse resistance. It is not a distributed production limiter.
