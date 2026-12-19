@@ -100,9 +100,17 @@ export function createApp({ database, isProduction = false }: AppOptions) {
     if (existing) return errorResponse(response, 409, 'An account with that email already exists.')
     const userId = randomUUID()
     const now = nowIso()
-    database.prepare('INSERT INTO users (id, full_name, email, password_hash, email_verified, created_at, updated_at) VALUES (?, ?, ?, ?, 0, ?, ?)').run(userId, stringValue(input.fullName), email, hashPassword(String(input.password)), now, now)
     const verificationToken = createOpaqueToken()
-    database.prepare('INSERT INTO email_verification_tokens (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)').run(hashToken(verificationToken), userId, futureIso(60), now)
+    try {
+      database.transaction(() => {
+        database.prepare('INSERT INTO users (id, full_name, email, password_hash, email_verified, created_at, updated_at) VALUES (?, ?, ?, ?, 0, ?, ?)').run(userId, stringValue(input.fullName), email, hashPassword(String(input.password)), now, now)
+        database.prepare('INSERT INTO email_verification_tokens (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)').run(hashToken(verificationToken), userId, futureIso(60), now)
+      })()
+    } catch (error) {
+      if (error instanceof Error && error.message.includes('UNIQUE')) return errorResponse(response, 409, 'An account with that email already exists.')
+      console.error('[auth.register] database operation failed:', error instanceof Error ? error.message : 'unknown error')
+      return errorResponse(response, 500, 'We could not create your account. Check the local API logs and try again.')
+    }
     const payload: Record<string, unknown> = { message: 'Account created. Verify your email before signing in.', verificationRequired: true }
     if (!isProduction) payload.developmentVerificationUrl = `/api/auth/verify-email?token=${encodeURIComponent(verificationToken)}`
     return response.status(201).json(payload)
@@ -203,5 +211,10 @@ export function createApp({ database, isProduction = false }: AppOptions) {
   })
 
   app.use((_request, response) => response.status(404).json({ error: 'Not found.' }))
+  app.use((error: unknown, _request: Request, response: Response, _next: NextFunction) => {
+    console.error('[api] request failed:', error instanceof Error ? error.message : 'unknown error')
+    if (response.headersSent) return
+    return response.status(500).json({ error: 'The server could not complete that request.' })
+  })
   return app
 }

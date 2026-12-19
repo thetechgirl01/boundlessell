@@ -14,6 +14,8 @@ describe('local authentication and ownership boundaries', () => {
   async function registerAndVerify(email: string, fullName = 'Test User') {
     const registration = await request(app).post('/api/auth/register').send({ fullName, email, password: 'a secure password 123' })
     assert.equal(registration.status, 201)
+    assert.match(registration.headers['content-type'], /application\/json/)
+    assert.equal((database.prepare('SELECT email, email_verified FROM users WHERE email = ?').get(email) as { email: string; email_verified: number }).email, email)
     const verificationPath = registration.body.developmentVerificationUrl as string
     const verified = await request(app).get(verificationPath)
     assert.equal(verified.status, 200)
@@ -27,6 +29,8 @@ describe('local authentication and ownership boundaries', () => {
     const login = await agent.post('/api/auth/login').send({ email: 'kate@example.com', password: 'a secure password 123' })
     assert.equal(login.status, 200)
     assert.equal(login.body.user.email, 'kate@example.com')
+    assert.match(login.headers['set-cookie'][0], /borderless_session=/)
+    assert.match(login.headers['set-cookie'][0], /HttpOnly/i)
     const me = await agent.get('/api/auth/me')
     assert.equal(me.status, 200)
     assert.equal(me.body.user.fullName, 'Kate Okafor')
@@ -59,6 +63,13 @@ describe('local authentication and ownership boundaries', () => {
     const update = await agent.patch('/api/profile').send({ fullName: 'Updated Name' })
     assert.equal(update.status, 200)
     assert.equal(update.body.user.fullName, 'Updated Name')
+  })
+
+  it('returns actionable JSON validation errors instead of a generic server response', async () => {
+    const invalid = await request(app).post('/api/auth/register').send({ fullName: 'A', email: 'not-an-email', password: 'short' })
+    assert.equal(invalid.status, 400)
+    assert.match(invalid.headers['content-type'], /application\/json/)
+    assert.deepEqual(Object.keys(invalid.body.fields).sort(), ['email', 'fullName', 'password'])
   })
 
   it('uses a single-use local recovery token and invalidates existing sessions', async () => {

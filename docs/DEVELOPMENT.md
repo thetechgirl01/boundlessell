@@ -38,3 +38,9 @@ Authentication and persistent data should be introduced together so that ownersh
 - [x] Multiple-business data model with create, list and update screens.
 - [x] Backend ownership enforcement and authentication tests.
 - [x] No AWS resources, Amplify configuration or deployment.
+
+## Registration incident verification
+
+The registration route was traced through the full local stack. Express and SQLite were healthy: a clean request through `http://localhost:5173/api/auth/register` returned JSON `201 Created`, inserted the user, and returned a one-time verification path. The defect was in `src/api.ts`: it unconditionally called `response.json()` and converted any non-JSON response into `{}`, after which the UI displayed the generic `Something went wrong.` message. A stale or incorrectly started Vite process can return an HTML fallback instead of proxying `/api`, which triggered that masking behavior in the browser.
+
+The client now distinguishes an unreachable API from a non-JSON HTTP response and gives a safe startup/status message. Registration is atomic across the user and verification-token inserts, duplicate races return a clear `409`, and Express has a safe JSON error boundary. No stack traces, passwords or tokens are sent to the user.
