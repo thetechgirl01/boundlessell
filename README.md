@@ -1,6 +1,6 @@
 # Borderless Sell
 
-Borderless Sell is an evidence-driven intelligence workspace for businesses preparing to expand into international markets. The initial product focus is cosmetics and skincare businesses operating between Nigeria, Canada, the United Kingdom and the European Union.
+Borderless Sell is an evidence-driven intelligence workspace for businesses preparing to expand into international markets. It supports product businesses, software and SaaS companies, digital businesses and professional services across worldwide country pairs.
 
 This repository currently contains Milestone 4: a local-first product foundation with functional authentication, account profiles, business profiles, expansion project management and a provenance-first market intelligence workflow. It is intentionally free of fabricated market statistics, regulatory claims, customer metrics and credentials. The first integrated provider is the credential-free World Bank Indicators API for directional country-level indicators; product-specific trade, demand, competitor and regulatory retrieval remain explicit gaps.
 
@@ -57,4 +57,4 @@ The defaults in `.env.example` are sufficient for local development. Use a non-c
 
 Implemented: responsive application shell, authentication, secure local sessions, email verification/recovery test flows, user profiles, owner-scoped business profiles, expansion projects, searchable country selectors, active-project selection and backend tests.
 
-Milestone 4 adds saved research runs, a source registry and an Evidence Ledger. Research is partial by design: every run records coverage limits, retrieval status, source URL, passage/data reference and retrieval time. No AI responses or unsupported market claims are simulated.
+Milestone 4 adds saved research runs, an extensible industry taxonomy, business-model classification, module-level coverage, a source registry and an Evidence Ledger. Research is partial by design: every run records coverage limits, retrieval status, source URL, passage/data reference and retrieval time. No AI responses or unsupported market claims are simulated.

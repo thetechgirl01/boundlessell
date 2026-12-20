@@ -62,11 +62,11 @@ function requireAuth(database: Db) {
 }
 
 function getBusiness(database: Db, userId: string, businessId: string) {
-  return database.prepare('SELECT id, business_name, description, industry, business_type, website, country, location, products, stage, created_at, updated_at FROM businesses WHERE id = ? AND owner_id = ?').get(businessId, userId) as Record<string, string> | undefined
+  return database.prepare('SELECT id, business_name, description, industry, industry_category_key, specific_industry, business_model, business_type, website, country, location, products, stage, created_at, updated_at FROM businesses WHERE id = ? AND owner_id = ?').get(businessId, userId) as Record<string, string> | undefined
 }
 
 function publicBusiness(business: Record<string, string>) {
-  return { id: business.id, businessName: business.business_name, description: business.description, industry: business.industry, businessType: business.business_type, website: business.website, country: business.country, location: business.location, products: business.products, stage: business.stage, createdAt: business.created_at, updatedAt: business.updated_at }
+  return { id: business.id, businessName: business.business_name, description: business.description, industry: business.industry, industryCategoryKey: business.industry_category_key || '', specificIndustry: business.specific_industry || '', businessModel: business.business_model || '', businessType: business.business_type, website: business.website, country: business.country, location: business.location, products: business.products, stage: business.stage, createdAt: business.created_at, updatedAt: business.updated_at }
 }
 
 function publicProject(project: Record<string, string>) {
@@ -75,13 +75,13 @@ function publicProject(project: Record<string, string>) {
     description: project.description, originCountryCode: project.origin_country_code, destinationCountryCode: project.destination_country_code,
     originCountryName: getCountry(project.origin_country_code)?.name ?? project.origin_country_code,
     destinationCountryName: getCountry(project.destination_country_code)?.name ?? project.destination_country_code,
-    countryPairIdentity: project.country_pair_identity, industry: project.industry, productCategory: project.product_category,
-    productDescription: project.product_description, expansionObjective: project.expansion_objective, status: project.status,
+    countryPairIdentity: project.country_pair_identity, industry: project.industry, industryCategoryKey: project.industry_category_key || '', businessModel: project.business_model || '', productCategory: project.product_category,
+    productDescription: project.product_description, offeringDescription: project.offering_description || project.product_description, expansionObjective: project.expansion_objective, status: project.status,
     createdAt: project.created_at, updatedAt: project.updated_at,
   }
 }
 
-const projectSelect = 'SELECT p.id, p.owner_id, p.business_id, b.business_name, p.project_name, p.description, p.origin_country_code, p.destination_country_code, p.country_pair_identity, p.industry, p.product_category, p.product_description, p.expansion_objective, p.status, p.created_at, p.updated_at FROM projects p JOIN businesses b ON b.id = p.business_id'
+const projectSelect = 'SELECT p.id, p.owner_id, p.business_id, b.business_name, p.project_name, p.description, p.origin_country_code, p.destination_country_code, p.country_pair_identity, p.industry, p.industry_category_key, p.business_model, p.product_category, p.product_description, p.offering_description, p.expansion_objective, p.status, p.created_at, p.updated_at FROM projects p JOIN businesses b ON b.id = p.business_id'
 
 function getProject(database: Db, userId: string, projectId: string) {
   return database.prepare(`${projectSelect} WHERE p.id = ? AND p.owner_id = ?`).get(projectId, userId) as Record<string, string> | undefined
@@ -93,12 +93,19 @@ function publicSource(source: Record<string, string>) {
 
 function publicResearch(database: Db, run: Record<string, string>) {
   const findings = database.prepare('SELECT id, category, title, summary, finding_type, confidence_label, limitation, created_at FROM research_findings WHERE research_run_id = ? ORDER BY created_at ASC').all(run.id) as Record<string, string>[]
-  const evidence = database.prepare('SELECT e.id, e.source_id, e.source_organization, e.source_title, e.source_url, e.source_passage, e.data_reference, e.publication_date, e.data_period, e.retrieved_at, e.last_verified_at, e.country_applicability, e.industry_applicability, e.product_applicability, e.evidence_category, e.confidence_label, e.limitations, e.source_version, fe.finding_id FROM evidence_records e JOIN finding_evidence fe ON fe.evidence_id = e.id WHERE e.research_run_id = ? ORDER BY e.retrieved_at ASC').all(run.id) as Record<string, string>[]
-  return { id: run.id, projectId: run.project_id, status: run.status, coverageStatus: run.coverage_status, requestedAt: run.requested_at, startedAt: run.started_at, completedAt: run.completed_at, limitations: run.limitations, errorMessage: run.error_message, findings: findings.map((finding) => ({ id: finding.id, category: finding.category, title: finding.title, summary: finding.summary, findingType: finding.finding_type, confidenceLabel: finding.confidence_label, limitation: finding.limitation, createdAt: finding.created_at, evidenceIds: evidence.filter((item) => item.finding_id === finding.id).map((item) => item.id) })), evidence: evidence.map((item) => ({ id: item.id, findingId: item.finding_id, sourceId: item.source_id, sourceOrganization: item.source_organization, sourceTitle: item.source_title, sourceUrl: item.source_url, sourcePassage: item.source_passage, dataReference: item.data_reference, publicationDate: item.publication_date, dataPeriod: item.data_period, retrievedAt: item.retrieved_at, lastVerifiedAt: item.last_verified_at, countryApplicability: JSON.parse(item.country_applicability || '[]'), industryApplicability: JSON.parse(item.industry_applicability || '[]'), productApplicability: item.product_applicability, evidenceCategory: item.evidence_category, confidenceLabel: item.confidence_label, limitations: item.limitations, sourceVersion: item.source_version })) }
+  const evidence = database.prepare('SELECT e.id, e.source_id, e.source_organization, e.source_title, e.source_url, e.source_passage, e.data_reference, e.publication_date, e.data_period, e.retrieved_at, e.last_verified_at, e.country_applicability, e.industry_applicability, e.product_applicability, e.evidence_category, e.module_key, e.confidence_label, e.limitations, e.source_version, fe.finding_id FROM evidence_records e JOIN finding_evidence fe ON fe.evidence_id = e.id WHERE e.research_run_id = ? ORDER BY e.retrieved_at ASC').all(run.id) as Record<string, string>[]
+  return { id: run.id, projectId: run.project_id, status: run.status, coverageStatus: run.coverage_status, requestedAt: run.requested_at, startedAt: run.started_at, completedAt: run.completed_at, limitations: run.limitations, errorMessage: run.error_message, findings: findings.map((finding) => ({ id: finding.id, category: finding.category, title: finding.title, summary: finding.summary, findingType: finding.finding_type, confidenceLabel: finding.confidence_label, limitation: finding.limitation, createdAt: finding.created_at, evidenceIds: evidence.filter((item) => item.finding_id === finding.id).map((item) => item.id) })), evidence: evidence.map((item) => ({ id: item.id, findingId: item.finding_id, sourceId: item.source_id, sourceOrganization: item.source_organization, sourceTitle: item.source_title, sourceUrl: item.source_url, sourcePassage: item.source_passage, dataReference: item.data_reference, publicationDate: item.publication_date, dataPeriod: item.data_period, retrievedAt: item.retrieved_at, lastVerifiedAt: item.last_verified_at, countryApplicability: JSON.parse(item.country_applicability || '[]'), industryApplicability: JSON.parse(item.industry_applicability || '[]'), productApplicability: item.product_applicability, evidenceCategory: item.evidence_category, moduleKey: item.module_key, confidenceLabel: item.confidence_label, limitations: item.limitations, sourceVersion: item.source_version })) }
 }
 
 function errorResponse(response: Response, status: number, message: string, fields?: Record<string, string>) {
   return response.status(status).json({ error: message, ...(fields ? { fields } : {}) })
+}
+
+function validateClassification(database: Db, input: Record<string, unknown>, fields: Record<string, string>): void {
+  const category = stringValue(input.industryCategoryKey)
+  const model = stringValue(input.businessModel)
+  if (category && !database.prepare('SELECT key FROM industry_categories WHERE key = ? AND is_active = 1').get(category)) fields.industryCategoryKey = 'Select a valid industry category.'
+  if (model && !database.prepare('SELECT key FROM business_models WHERE key = ? AND is_active = 1').get(model)) fields.businessModel = 'Select a valid business model.'
 }
 
 export function createApp({ database, isProduction = false }: AppOptions) {
@@ -122,6 +129,16 @@ export function createApp({ database, isProduction = false }: AppOptions) {
   const auth = requireAuth(database)
 
   app.get('/api/health', (_request, response) => response.json({ ok: true }))
+
+  app.get('/api/industry-categories', auth, (_request: AuthRequest, response) => {
+    const categories = database.prepare('SELECT key, label, parent_key, description, is_active FROM industry_categories WHERE is_active = 1 ORDER BY label ASC').all()
+    return response.json({ categories })
+  })
+
+  app.get('/api/business-models', auth, (_request: AuthRequest, response) => {
+    const models = database.prepare('SELECT key, label, description, is_active FROM business_models WHERE is_active = 1 ORDER BY label ASC').all()
+    return response.json({ models })
+  })
 
   app.post('/api/auth/register', authRateLimit, (request, response) => {
     const input = request.body && typeof request.body === 'object' ? request.body as Record<string, unknown> : {}
@@ -239,7 +256,7 @@ export function createApp({ database, isProduction = false }: AppOptions) {
     const project = getProject(database, request.user!.id, stringValue(request.params.id))
     if (!project) return errorResponse(response, 404, 'Project not found.')
     const history = database.prepare('SELECT id, project_id, status, coverage_status, requested_at, started_at, completed_at, limitations, error_message FROM research_runs WHERE project_id = ? AND owner_id = ? ORDER BY requested_at DESC').all(project.id, request.user!.id) as Record<string, string>[]
-    return response.json({ coverage: getResearchCoverage(project.origin_country_code, project.destination_country_code, project.industry), history: history.map((run) => publicResearch(database, run)) })
+    return response.json({ coverage: getResearchCoverage(project.origin_country_code, project.destination_country_code, project.industry, project.industry_category_key, project.business_model), history: history.map((run) => publicResearch(database, run)) })
   })
 
   app.get('/api/projects/:id/research/:researchId', auth, (request: AuthRequest, response) => {
@@ -247,7 +264,7 @@ export function createApp({ database, isProduction = false }: AppOptions) {
     if (!project) return errorResponse(response, 404, 'Project not found.')
     const run = database.prepare('SELECT id, project_id, status, coverage_status, requested_at, started_at, completed_at, limitations, error_message FROM research_runs WHERE id = ? AND project_id = ? AND owner_id = ?').get(stringValue(request.params.researchId), project.id, request.user!.id) as Record<string, string> | undefined
     if (!run) return errorResponse(response, 404, 'Research run not found.')
-    return response.json({ research: publicResearch(database, run), coverage: getResearchCoverage(project.origin_country_code, project.destination_country_code, project.industry) })
+    return response.json({ research: publicResearch(database, run), coverage: getResearchCoverage(project.origin_country_code, project.destination_country_code, project.industry, project.industry_category_key, project.business_model) })
   })
 
   app.post('/api/projects/:id/research', auth, async (request: AuthRequest, response) => {
@@ -271,6 +288,7 @@ export function createApp({ database, isProduction = false }: AppOptions) {
   app.post('/api/projects', auth, (request: AuthRequest, response) => {
     const input = request.body && typeof request.body === 'object' ? request.body as Record<string, unknown> : {}
     const fields = validateProject(input)
+    validateClassification(database, input, fields)
     const businessId = stringValue(input.businessId)
     if (!businessId) fields.businessId = 'Select a business for this project.'
     const business = businessId ? database.prepare('SELECT id FROM businesses WHERE id = ? AND owner_id = ?').get(businessId, request.user!.id) : undefined
@@ -285,7 +303,7 @@ export function createApp({ database, isProduction = false }: AppOptions) {
     const id = randomUUID(); const now = nowIso(); const status = project.status || 'planning'
     try {
       database.transaction(() => {
-        database.prepare('INSERT INTO projects (id, owner_id, business_id, project_name, description, origin_country_code, destination_country_code, country_pair_identity, industry, product_category, product_description, expansion_objective, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(id, request.user!.id, businessId, project.projectName, project.description, project.originCountryCode.toUpperCase(), project.destinationCountryCode.toUpperCase(), pairIdentity, project.industry, project.productCategory, project.productDescription, project.expansionObjective, status, now, now)
+        database.prepare('INSERT INTO projects (id, owner_id, business_id, project_name, description, origin_country_code, destination_country_code, country_pair_identity, industry, industry_category_key, business_model, product_category, product_description, offering_description, expansion_objective, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(id, request.user!.id, businessId, project.projectName, project.description, project.originCountryCode.toUpperCase(), project.destinationCountryCode.toUpperCase(), pairIdentity, project.industry, project.industryCategoryKey, project.businessModel, project.productCategory, project.productDescription, project.offeringDescription || project.productDescription, project.expansionObjective, status, now, now)
         const existingActive = database.prepare('SELECT project_id FROM active_projects WHERE user_id = ?').get(request.user!.id)
         if (!existingActive) database.prepare('INSERT INTO active_projects (user_id, project_id, selected_at) VALUES (?, ?, ?)').run(request.user!.id, id, now)
       })()
@@ -301,8 +319,8 @@ export function createApp({ database, isProduction = false }: AppOptions) {
     const projectId = stringValue(request.params.id)
     const existing = getProject(database, request.user!.id, projectId)
     if (!existing) return errorResponse(response, 404, 'Project not found.')
-    const input = { projectName: existing.project_name, description: existing.description, originCountryCode: existing.origin_country_code, destinationCountryCode: existing.destination_country_code, industry: existing.industry, productCategory: existing.product_category, productDescription: existing.product_description, expansionObjective: existing.expansion_objective, status: existing.status, ...(request.body ?? {}) } as Record<string, unknown>
-    const fields = validateProject(input); const project = normalizeProject(input)
+    const input = { projectName: existing.project_name, description: existing.description, originCountryCode: existing.origin_country_code, destinationCountryCode: existing.destination_country_code, industry: existing.industry, industryCategoryKey: existing.industry_category_key || '', businessModel: existing.business_model || '', productCategory: existing.product_category, productDescription: existing.product_description, offeringDescription: existing.offering_description || existing.product_description, expansionObjective: existing.expansion_objective, status: existing.status, ...(request.body ?? {}) } as Record<string, unknown>
+    const fields = validateProject(input); validateClassification(database, input, fields); const project = normalizeProject(input)
     if (!isCountryCode(project.originCountryCode)) fields.originCountryCode = 'Select a valid origin country.'
     if (!isCountryCode(project.destinationCountryCode)) fields.destinationCountryCode = 'Select a valid destination country.'
     if (project.originCountryCode.toUpperCase() === project.destinationCountryCode.toUpperCase()) fields.destinationCountryCode = 'Origin and destination must be different countries.'
@@ -310,7 +328,7 @@ export function createApp({ database, isProduction = false }: AppOptions) {
     let pairIdentity: string
     try { pairIdentity = countryPairIdentity(project.originCountryCode, project.destinationCountryCode) } catch { return errorResponse(response, 400, 'Select two different valid countries.') }
     try {
-      database.prepare('UPDATE projects SET project_name = ?, description = ?, origin_country_code = ?, destination_country_code = ?, country_pair_identity = ?, industry = ?, product_category = ?, product_description = ?, expansion_objective = ?, status = ?, updated_at = ? WHERE id = ? AND owner_id = ?').run(project.projectName, project.description, project.originCountryCode.toUpperCase(), project.destinationCountryCode.toUpperCase(), pairIdentity, project.industry, project.productCategory, project.productDescription, project.expansionObjective, project.status || 'planning', nowIso(), projectId, request.user!.id)
+      database.prepare('UPDATE projects SET project_name = ?, description = ?, origin_country_code = ?, destination_country_code = ?, country_pair_identity = ?, industry = ?, industry_category_key = ?, business_model = ?, product_category = ?, product_description = ?, offering_description = ?, expansion_objective = ?, status = ?, updated_at = ? WHERE id = ? AND owner_id = ?').run(project.projectName, project.description, project.originCountryCode.toUpperCase(), project.destinationCountryCode.toUpperCase(), pairIdentity, project.industry, project.industryCategoryKey, project.businessModel, project.productCategory, project.productDescription, project.offeringDescription || project.productDescription, project.expansionObjective, project.status || 'planning', nowIso(), projectId, request.user!.id)
     } catch (error) {
       if (error instanceof Error && error.message.includes('UNIQUE')) return errorResponse(response, 409, 'A project with this name already exists for that business.')
       console.error('[projects.update] database operation failed:', error instanceof Error ? error.message : 'unknown error')
@@ -337,26 +355,30 @@ export function createApp({ database, isProduction = false }: AppOptions) {
   })
 
   app.get('/api/businesses', auth, (request: AuthRequest, response) => {
-    const businesses = database.prepare('SELECT id, business_name, description, industry, business_type, website, country, location, products, stage, created_at, updated_at FROM businesses WHERE owner_id = ? ORDER BY created_at DESC').all(request.user!.id) as Record<string, string>[]
+    const businesses = database.prepare('SELECT id, business_name, description, industry, industry_category_key, specific_industry, business_model, business_type, website, country, location, products, stage, created_at, updated_at FROM businesses WHERE owner_id = ? ORDER BY created_at DESC').all(request.user!.id) as Record<string, string>[]
     return response.json({ businesses: businesses.map(publicBusiness) })
   })
 
   app.post('/api/businesses', auth, (request: AuthRequest, response) => {
     const fields = validateBusiness(request.body ?? {})
+    validateClassification(database, request.body ?? {}, fields)
     if (Object.keys(fields).length) return errorResponse(response, 400, 'Check the highlighted fields.', fields)
     const business = normalizeBusiness(request.body)
     const id = randomUUID(); const now = nowIso()
-    database.prepare('INSERT INTO businesses (id, owner_id, business_name, description, industry, business_type, website, country, location, products, stage, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(id, request.user!.id, business.businessName, business.description, business.industry, business.businessType, business.website, business.country, business.location, business.products, business.stage, now, now)
+    database.prepare('INSERT INTO businesses (id, owner_id, business_name, description, industry, industry_category_key, specific_industry, business_model, business_type, website, country, location, products, stage, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(id, request.user!.id, business.businessName, business.description, business.industry, business.industryCategoryKey, business.specificIndustry, business.businessModel, business.businessType, business.website, business.country, business.location, business.products, business.stage, now, now)
     return response.status(201).json({ business: publicBusiness(getBusiness(database, request.user!.id, id)!) })
   })
 
   app.patch('/api/businesses/:id', auth, (request: AuthRequest, response) => {
     const businessId = stringValue(request.params.id)
-    const fields = validateBusiness(request.body ?? {})
+    const existing = getBusiness(database, request.user!.id, businessId)
+    if (!existing) return errorResponse(response, 404, 'Business not found.')
+    const input = { businessName: existing.business_name, description: existing.description, industry: existing.industry, industryCategoryKey: existing.industry_category_key || '', specificIndustry: existing.specific_industry || '', businessModel: existing.business_model || '', businessType: existing.business_type, website: existing.website, country: existing.country, location: existing.location, products: existing.products, stage: existing.stage, ...(request.body ?? {}) } as Record<string, unknown>
+    const fields = validateBusiness(input)
+    validateClassification(database, input, fields)
     if (Object.keys(fields).length) return errorResponse(response, 400, 'Check the highlighted fields.', fields)
-    if (!getBusiness(database, request.user!.id, businessId)) return errorResponse(response, 404, 'Business not found.')
-    const business = normalizeBusiness(request.body); const now = nowIso()
-    database.prepare('UPDATE businesses SET business_name = ?, description = ?, industry = ?, business_type = ?, website = ?, country = ?, location = ?, products = ?, stage = ?, updated_at = ? WHERE id = ? AND owner_id = ?').run(business.businessName, business.description, business.industry, business.businessType, business.website, business.country, business.location, business.products, business.stage, now, businessId, request.user!.id)
+    const business = normalizeBusiness(input); const now = nowIso()
+    database.prepare('UPDATE businesses SET business_name = ?, description = ?, industry = ?, industry_category_key = ?, specific_industry = ?, business_model = ?, business_type = ?, website = ?, country = ?, location = ?, products = ?, stage = ?, updated_at = ? WHERE id = ? AND owner_id = ?').run(business.businessName, business.description, business.industry, business.industryCategoryKey, business.specificIndustry, business.businessModel, business.businessType, business.website, business.country, business.location, business.products, business.stage, now, businessId, request.user!.id)
     return response.json({ business: publicBusiness(getBusiness(database, request.user!.id, businessId)!) })
   })
 

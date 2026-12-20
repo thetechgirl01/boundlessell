@@ -1,15 +1,53 @@
-export type CoverageResult = { supported: boolean; status: 'supported' | 'unsupported' | 'partial'; reason: string; supportedIndustry: string }
+import type { ModuleCoverageStatus, ResearchContext } from './types.js'
 
-const EU_MEMBER_CODES = new Set(['AT', 'BE', 'BG', 'HR', 'CY', 'CZ', 'DK', 'EE', 'FI', 'FR', 'DE', 'GR', 'HU', 'IE', 'IT', 'LV', 'LT', 'LU', 'MT', 'NL', 'PL', 'PT', 'RO', 'SK', 'SI', 'ES', 'SE'])
-const SUPPORTED_ORIGINS = new Set(['NG', 'CA'])
-const SUPPORTED_DESTINATIONS = new Set(['NG', 'CA', 'GB', ...EU_MEMBER_CODES])
+export type ModuleCoverage = { key: string; label: string; description: string; relevant: boolean; status: ModuleCoverageStatus; reason: string }
+export type CoverageResult = { supported: boolean; status: 'supported' | 'unsupported' | 'partial'; reason: string; supportedIndustry: string; modules: ModuleCoverage[] }
 
-export function getResearchCoverage(originCode: string, destinationCode: string, industry: string): CoverageResult {
-  const origin = originCode.trim().toUpperCase(); const destination = destinationCode.trim().toUpperCase(); const normalizedIndustry = industry.trim().toLowerCase()
-  const supportedIndustry = normalizedIndustry.includes('cosmetic') || normalizedIndustry.includes('skincare') ? 'cosmetics_and_skincare' : ''
-  if (!supportedIndustry) return { supported: false, status: 'unsupported', reason: 'This research foundation currently supports cosmetics and skincare only.', supportedIndustry: '' }
-  if (!SUPPORTED_ORIGINS.has(origin) || !SUPPORTED_DESTINATIONS.has(destination)) return { supported: false, status: 'unsupported', reason: 'This country combination is outside the initial supported coverage. Supported origins are Nigeria and Canada; supported destinations include Canada, the United Kingdom and EU member countries.', supportedIndustry }
-  return { supported: true, status: 'partial', reason: 'Country and industry coverage is supported. This milestone provides World Bank economic indicators; product-specific trade, demand and competitor data are not integrated yet.', supportedIndustry }
+const researchCountryRules = { worldBank: true }
+
+function isPhysicalModel(model: string): boolean {
+  return ['physical_products', 'manufacturing', 'import_distribution', 'export_business'].includes(model)
 }
 
-export function isEuMember(code: string): boolean { return EU_MEMBER_CODES.has(code.trim().toUpperCase()) }
+export const moduleDefinitions = [
+  ['market_demand', 'Market demand and opportunity', 'Demand signals and opportunity evidence.'],
+  ['market_size_growth', 'Market size and industry growth', 'Market size, growth and industry context.'],
+  ['competitor_research', 'Competitor research', 'Identifiable competitors and competitive context.'],
+  ['customer_insights', 'Consumer and customer insights', 'Customer segments, behavior and needs.'],
+  ['trade_statistics', 'Trade statistics', 'Product or service trade activity.'],
+  ['import_export', 'Import and export information', 'Import, export and customs information.'],
+  ['regulatory_compliance', 'Regulatory and compliance research', 'Regulatory obligations and compliance requirements.'],
+  ['market_entry_obligations', 'Business registration and market-entry obligations', 'Market-entry and registration requirements.'],
+  ['tax_financial', 'Tax and financial considerations', 'Tax, financial and payment considerations.'],
+  ['pricing_profitability', 'Pricing and profitability', 'Pricing, margins and profitability context.'],
+  ['logistics_shipping', 'Logistics and shipping', 'Physical logistics, shipping and fulfillment.'],
+  ['digital_service_requirements', 'Digital service delivery requirements', 'Digital delivery, data and service requirements.'],
+  ['market_entry_recommendations', 'Market-entry recommendations', 'Recommendations based only on saved evidence.'],
+] as const
+
+export function getModuleCoverage(context: ResearchContext): ModuleCoverage[] {
+  return moduleDefinitions.map(([key, label, description]) => {
+    const digital = ['digital_products', 'software_saas', 'professional_services', 'digital_services'].includes(context.businessModel)
+    const physical = isPhysicalModel(context.businessModel)
+    const relevant = key === 'logistics_shipping' ? physical : key === 'digital_service_requirements' ? digital : true
+    let status: ModuleCoverageStatus = 'unavailable'
+    let reason = 'No verified integration is available for this module yet.'
+    if (!relevant) { status = 'not_relevant'; reason = 'This module does not apply to the selected business model.' }
+    else if (key === 'market_size_growth' && researchCountryRules.worldBank) { status = 'partial'; reason = 'World Bank indicators provide general country-level context, not industry-specific market size or growth.' }
+    else if (key === 'market_demand') { status = 'partial'; reason = 'Population and GDP context may be available; no product or service demand claim is made.' }
+    else if (key === 'regulatory_compliance' || key === 'market_entry_obligations') { status = 'official_guidance_only'; reason = 'Official source candidates are registered, but no live regulatory adapter is integrated.' }
+    return { key, label, description, relevant, status, reason }
+  })
+}
+
+export function getResearchCoverage(originCode: string, destinationCode: string, industry: string, industryCategoryKey = '', businessModel = ''): CoverageResult {
+  const modules = getModuleCoverage({ originCode: originCode.trim().toUpperCase(), destinationCode: destinationCode.trim().toUpperCase(), industry, industryCategoryKey, businessModel, specificIndustry: '', productCategory: '', productDescription: '', offeringDescription: '' })
+  const supportedIndustry = industryCategoryKey || (industry.trim() ? 'custom_industry' : '')
+  const relevantModules = modules.filter((module) => module.relevant)
+  const partial = relevantModules.some((module) => module.status === 'integrated' || module.status === 'partial' || module.status === 'official_guidance_only')
+  const moduleSummary = modules.filter((module) => module.relevant).map((module) => `${module.label}: ${module.status}`).join('; ')
+  const reason = partial ? `Coverage is available for some relevant modules. Unsupported modules are not presented as completed. ${moduleSummary}` : `No verified research coverage is currently available for the selected context. ${moduleSummary}`
+  return { supported: Boolean(supportedIndustry), status: partial ? 'partial' : 'unsupported', reason, supportedIndustry, modules }
+}
+
+export function isEuMember(_code: string): boolean { return false }

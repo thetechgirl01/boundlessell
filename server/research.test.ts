@@ -50,17 +50,18 @@ describe('market intelligence research', () => {
     assert.equal((database.prepare('SELECT COUNT(*) AS count FROM source_retrieval_logs').get() as { count: number }).count, 1)
   })
 
-  it('rejects unsupported research scope without making a provider request', async () => {
+  it('allows a non-cosmetics business while reporting module-level limitations', async () => {
     let calls = 0
-    globalThis.fetch = async () => { calls += 1; return new Response('{}') }
+    globalThis.fetch = async () => { calls += 1; return new Response(JSON.stringify([{ page: 1 }, [{ country: { value: 'Food market' }, date: '2024', value: 321 }]]), { status: 200 }) }
     const agent = await authenticatedAgent('unsupported@example.com')
-    const business = await agent.post('/api/businesses').send({ businessName: 'Food business', industry: 'Food & beverage', country: 'Nigeria' })
-    const project = await agent.post('/api/projects').send({ businessId: business.body.business.id, projectName: 'Unsupported project', originCountryCode: 'NG', destinationCountryCode: 'CA', industry: 'Food & beverage', productCategory: 'Snacks', productDescription: 'Snacks', expansionObjective: 'Test', status: 'planning' })
+    const business = await agent.post('/api/businesses').send({ businessName: 'Digital agency', industry: 'Web development and digital agencies', businessModel: 'digital_services', country: 'Nigeria' })
+    const project = await agent.post('/api/projects').send({ businessId: business.body.business.id, projectName: 'Agency expansion', originCountryCode: 'NG', destinationCountryCode: 'GB', industry: 'Web development and digital agencies', businessModel: 'digital_services', offeringDescription: 'Web development services', expansionObjective: 'Test', status: 'planning' })
     const run = await agent.post(`/api/projects/${project.body.project.id}/research`)
     assert.equal(run.status, 201)
-    assert.equal(run.body.research.status, 'failed')
-    assert.equal(run.body.research.coverageStatus, 'unsupported')
-    assert.equal(calls, 0)
+    assert.equal(run.body.research.status, 'partial')
+    assert.equal(run.body.research.coverageStatus, 'partial')
+    assert.ok(calls > 0)
+    assert.ok(run.body.coverage.modules.some((module: { key: string; status: string }) => module.key === 'logistics_shipping' && module.status === 'not_relevant'))
   })
 
   it('does not expose another owner’s research runs', async () => {
@@ -70,5 +71,20 @@ describe('market intelligence research', () => {
     const other = await authenticatedAgent('other-research@example.com')
     assert.equal((await other.get(`/api/projects/${projectId}/research`)).status, 404)
     assert.equal((await other.get('/api/sources')).status, 200)
+  })
+
+  it('provides extensible catalogs and permits worldwide country pairs', async () => {
+    const agent = await authenticatedAgent('worldwide@example.com')
+    const categories = await agent.get('/api/industry-categories')
+    const models = await agent.get('/api/business-models')
+    assert.equal(categories.status, 200)
+    assert.equal(categories.body.categories.length, 15)
+    assert.ok(categories.body.categories.some((category: { key: string }) => category.key === 'software_saas'))
+    assert.equal(models.status, 200)
+    const business = await agent.post('/api/businesses').send({ businessName: 'Global SaaS', industryCategoryKey: 'software_saas', specificIndustry: 'Workflow software', businessModel: 'software_saas', description: 'A subscription software company.' })
+    assert.equal(business.status, 201)
+    const project = await agent.post('/api/projects').send({ businessId: business.body.business.id, projectName: 'Japan market entry', originCountryCode: 'NG', destinationCountryCode: 'JP', industryCategoryKey: 'software_saas', businessModel: 'software_saas', offeringDescription: 'Workflow software subscriptions', expansionObjective: 'Evaluate Japan.', status: 'planning' })
+    assert.equal(project.status, 201)
+    assert.equal(project.body.project.destinationCountryName, 'Japan')
   })
 })

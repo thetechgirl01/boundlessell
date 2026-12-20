@@ -60,6 +60,25 @@ CREATE TABLE IF NOT EXISTS businesses (
 
 CREATE INDEX IF NOT EXISTS businesses_owner_id_idx ON businesses(owner_id);
 
+CREATE TABLE IF NOT EXISTS industry_categories (
+  key TEXT PRIMARY KEY,
+  label TEXT NOT NULL,
+  parent_key TEXT REFERENCES industry_categories(key) ON DELETE SET NULL,
+  description TEXT NOT NULL DEFAULT '',
+  is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS business_models (
+  key TEXT PRIMARY KEY,
+  label TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS projects (
   id TEXT PRIMARY KEY,
   owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -139,6 +158,7 @@ CREATE TABLE IF NOT EXISTS evidence_records (
   industry_applicability TEXT NOT NULL DEFAULT '[]',
   product_applicability TEXT NOT NULL DEFAULT '',
   evidence_category TEXT NOT NULL,
+  module_key TEXT NOT NULL DEFAULT '',
   confidence_label TEXT NOT NULL CHECK (confidence_label IN ('strong_supporting_evidence', 'limited_supporting_evidence', 'conflicting_evidence', 'unverified')),
   limitations TEXT NOT NULL DEFAULT '',
   source_version TEXT NOT NULL DEFAULT ''
@@ -183,6 +203,30 @@ CREATE TABLE IF NOT EXISTS source_retrieval_logs (
 );
 
 CREATE INDEX IF NOT EXISTS source_retrieval_logs_research_idx ON source_retrieval_logs(research_run_id, source_id);
+
+CREATE TABLE IF NOT EXISTS research_modules (
+  key TEXT PRIMARY KEY,
+  label TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS source_module_coverage (
+  source_id TEXT NOT NULL REFERENCES source_registry(id) ON DELETE CASCADE,
+  module_key TEXT NOT NULL REFERENCES research_modules(key) ON DELETE CASCADE,
+  industry_category_key TEXT,
+  business_model TEXT,
+  origin_country TEXT,
+  destination_country TEXT,
+  coverage_status TEXT NOT NULL CHECK (coverage_status IN ('integrated', 'partial', 'official_guidance_only', 'unavailable', 'not_relevant')),
+  notes TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (source_id, module_key, industry_category_key, business_model, origin_country, destination_country)
+);
+
+CREATE INDEX IF NOT EXISTS source_module_coverage_lookup_idx ON source_module_coverage(module_key, industry_category_key, business_model, origin_country, destination_country);
 `
 
 export function createDatabase(databasePath: string): Db {
@@ -191,22 +235,107 @@ export function createDatabase(databasePath: string): Db {
   database.pragma('journal_mode = WAL')
   database.pragma('foreign_keys = ON')
   database.exec(schema)
+  migrateUniversalClassification(database)
+  seedCatalogs(database)
   seedSources(database)
+  seedModuleCoverage(database)
   return database
+}
+
+function addColumnIfMissing(database: Db, table: string, column: string, definition: string): void {
+  const columns = database.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>
+  if (!columns.some((item) => item.name === column)) database.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`)
+}
+
+function migrateUniversalClassification(database: Db): void {
+  addColumnIfMissing(database, 'businesses', 'industry_category_key', 'TEXT')
+  addColumnIfMissing(database, 'businesses', 'specific_industry', "TEXT NOT NULL DEFAULT ''")
+  addColumnIfMissing(database, 'businesses', 'business_model', "TEXT NOT NULL DEFAULT ''")
+  addColumnIfMissing(database, 'projects', 'industry_category_key', 'TEXT')
+  addColumnIfMissing(database, 'projects', 'business_model', "TEXT NOT NULL DEFAULT ''")
+  addColumnIfMissing(database, 'projects', 'offering_description', "TEXT NOT NULL DEFAULT ''")
+  addColumnIfMissing(database, 'evidence_records', 'module_key', "TEXT NOT NULL DEFAULT ''")
+}
+
+const industryCatalog = [
+  ['fashion_apparel', 'Fashion and apparel', 'Clothing, textiles and apparel businesses.'],
+  ['footwear_accessories', 'Footwear and accessories', 'Shoes, bags, jewelry and fashion accessories.'],
+  ['beauty_personal_care', 'Beauty and personal care', 'Beauty, cosmetics, skincare and personal care.'],
+  ['food_beverages', 'Food and beverages', 'Food, drinks, ingredients and hospitality products.'],
+  ['agriculture', 'Agriculture', 'Farming, agricultural products and agritech activities.'],
+  ['technology_electronics', 'Technology and electronics', 'Hardware, devices and technology products.'],
+  ['software_saas', 'Software and SaaS', 'Software products, platforms and subscription services.'],
+  ['professional_consulting', 'Professional and consulting services', 'Advisory, legal, financial and specialist services.'],
+  ['web_digital_agencies', 'Web development and digital agencies', 'Web, engineering, design and digital agency services.'],
+  ['marketing_creative', 'Marketing and creative services', 'Marketing, media, content and creative services.'],
+  ['home_furniture', 'Home and furniture', 'Furniture, interiors and household products.'],
+  ['industrial_manufacturing', 'Industrial and manufacturing', 'Industrial goods, equipment and manufacturing.'],
+  ['health_wellness_products', 'Health and wellness products', 'Health, wellness and related consumer products.'],
+  ['education_training', 'Education and training', 'Education, courses, training and learning services.'],
+  ['other_businesses', 'Other businesses', 'A legitimate business that does not fit another category.'],
+] as const
+
+const modelCatalog = [
+  ['physical_products', 'Physical products', 'Goods that are manufactured, sold or shipped.'],
+  ['digital_products', 'Digital products', 'Downloadable or electronically delivered products.'],
+  ['software_saas', 'Software and SaaS', 'Software products or subscription platforms.'],
+  ['professional_services', 'Professional services', 'Expert, advisory or consulting services.'],
+  ['digital_services', 'Digital services', 'Services delivered primarily online.'],
+  ['manufacturing', 'Manufacturing', 'Manufacturing or contract production.'],
+  ['import_distribution', 'Import and distribution', 'Import, wholesale or distribution activities.'],
+  ['export_business', 'Export business', 'Businesses primarily exporting goods or services.'],
+  ['other', 'Other business model', 'A valid model not covered by the initial options.'],
+] as const
+
+const researchModuleCatalog = [
+  ['market_demand', 'Market demand and opportunity', 'Demand signals and opportunity evidence.'],
+  ['market_size_growth', 'Market size and industry growth', 'Market size, growth and industry context.'],
+  ['competitor_research', 'Competitor research', 'Identifiable competitors and competitive context.'],
+  ['customer_insights', 'Consumer and customer insights', 'Customer segments, behavior and needs.'],
+  ['trade_statistics', 'Trade statistics', 'Product or service trade activity.'],
+  ['import_export', 'Import and export information', 'Import, export and customs information.'],
+  ['regulatory_compliance', 'Regulatory and compliance research', 'Regulatory obligations and compliance requirements.'],
+  ['market_entry_obligations', 'Business registration and market-entry obligations', 'Market-entry and registration requirements.'],
+  ['tax_financial', 'Tax and financial considerations', 'Tax, financial and payment considerations.'],
+  ['pricing_profitability', 'Pricing and profitability', 'Pricing, margins and profitability context.'],
+  ['logistics_shipping', 'Logistics and shipping', 'Physical logistics, shipping and fulfillment.'],
+  ['digital_service_requirements', 'Digital service delivery requirements', 'Digital delivery, data and service requirements.'],
+  ['market_entry_recommendations', 'Market-entry recommendations', 'Recommendations based only on saved evidence.'],
+] as const
+
+function seedCatalogs(database: Db): void {
+  const now = new Date().toISOString()
+  const categoryInsert = database.prepare('INSERT OR IGNORE INTO industry_categories (key, label, description, is_active, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)')
+  for (const item of industryCatalog) categoryInsert.run(...item, now, now)
+  const modelInsert = database.prepare('INSERT OR IGNORE INTO business_models (key, label, description, is_active, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)')
+  for (const item of modelCatalog) modelInsert.run(...item, now, now)
+  const moduleInsert = database.prepare('INSERT OR IGNORE INTO research_modules (key, label, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)')
+  for (const item of researchModuleCatalog) moduleInsert.run(...item, now, now)
+  database.prepare("UPDATE businesses SET industry_category_key = 'beauty_personal_care' WHERE industry_category_key IS NULL AND lower(industry) LIKE '%cosmetic%'").run()
+  database.prepare("UPDATE businesses SET industry_category_key = 'beauty_personal_care' WHERE industry_category_key IS NULL AND lower(industry) LIKE '%skincare%'").run()
+  database.prepare("UPDATE projects SET industry_category_key = 'beauty_personal_care' WHERE industry_category_key IS NULL AND (lower(industry) LIKE '%cosmetic%' OR lower(industry) LIKE '%skincare%')").run()
 }
 
 function seedSources(database: Db): void {
   const now = new Date().toISOString()
   const sources = [
-    ['world_bank_wdi', 'World Bank', 'World Development Indicators', 'https://data.worldbank.org/', 'world_bank_indicators', 'economic_data', 'integrated', '["NG","CA","GB"]', '["cosmetics_and_skincare"]', 'https://datahelpdesk.worldbank.org/knowledgebase/articles/889392-about-the-indicators-api', 'Public API integration for country-level economic indicators. Not product-specific trade or competitor data.'],
-    ['un_comtrade', 'United Nations Statistics Division', 'UN Comtrade', 'https://comtradeapi.un.org/', null, 'trade_data', 'evaluated', '[]', '["cosmetics_and_skincare"]', 'https://comtradeapi.un.org/', 'Candidate trade-data source; not integrated in this milestone.'],
-    ['health_canada', 'Health Canada', 'Health Canada', 'https://www.canada.ca/en/health-canada.html', null, 'regulatory', 'evaluated', '["CA"]', '["cosmetics_and_skincare"]', 'https://www.canada.ca/en/health-canada/services/drugs-health-products/cosmetics.html', 'Official regulatory source reserved for the compliance milestone.'],
-    ['uk_government', 'UK Government', 'Office for Product Safety and Standards', 'https://www.gov.uk/government/organisations/office-for-product-safety-and-standards', null, 'regulatory', 'evaluated', '["GB"]', '["cosmetics_and_skincare"]', 'https://www.gov.uk/government/organisations/office-for-product-safety-and-standards', 'Official source evaluated; not integrated in this milestone.'],
-    ['european_commission', 'European Commission', 'European Commission', 'https://commission.europa.eu/', null, 'regulatory', 'evaluated', '["AT","BE","BG","HR","CY","CZ","DK","EE","FI","FR","DE","GR","HU","IE","IT","LV","LT","LU","MT","NL","PL","PT","RO","SK","SI","ES","SE"]', '["cosmetics_and_skincare"]', 'https://eur-lex.europa.eu/', 'Official source evaluated; not integrated in this milestone.'],
-    ['nepc', 'Nigerian Export Promotion Council', 'Nigerian Export Promotion Council', 'https://nepc.gov.ng/', null, 'trade_support', 'evaluated', '["NG"]', '["cosmetics_and_skincare"]', 'https://nepc.gov.ng/', 'Official source evaluated; not integrated in this milestone.'],
+    ['world_bank_wdi', 'World Bank', 'World Development Indicators', 'https://data.worldbank.org/', 'world_bank_indicators', 'economic_data', 'integrated', '[]', '["all_industries"]', 'https://datahelpdesk.worldbank.org/knowledgebase/articles/889392-about-the-indicators-api', 'Public API integration for country-level economic indicators. Not product-specific demand, trade, competitor or regulatory data.'],
+    ['un_comtrade', 'United Nations Statistics Division', 'UN Comtrade', 'https://comtradeapi.un.org/', null, 'trade_data', 'evaluated', '[]', '["all_industries"]', 'https://comtradeapi.un.org/', 'Candidate trade-data source; not integrated in this milestone.'],
+    ['health_canada', 'Health Canada', 'Health Canada', 'https://www.canada.ca/en/health-canada.html', null, 'regulatory', 'evaluated', '["CA"]', '["all_industries"]', 'https://www.canada.ca/en/health-canada/services/drugs-health-products/cosmetics.html', 'Official source evaluated; not integrated in this milestone.'],
+    ['uk_government', 'UK Government', 'Office for Product Safety and Standards', 'https://www.gov.uk/government/organisations/office-for-product-safety-and-standards', null, 'regulatory', 'evaluated', '["GB"]', '["all_industries"]', 'https://www.gov.uk/government/organisations/office-for-product-safety-and-standards', 'Official source evaluated; not integrated in this milestone.'],
+    ['european_commission', 'European Commission', 'European Commission', 'https://commission.europa.eu/', null, 'regulatory', 'evaluated', '["AT","BE","BG","HR","CY","CZ","DK","EE","FI","FR","DE","GR","HU","IE","IT","LV","LT","LU","MT","NL","PL","PT","RO","SK","SI","ES","SE"]', '["all_industries"]', 'https://eur-lex.europa.eu/', 'Official source evaluated; not integrated in this milestone.'],
+    ['nepc', 'Nigerian Export Promotion Council', 'Nigerian Export Promotion Council', 'https://nepc.gov.ng/', null, 'trade_support', 'evaluated', '["NG"]', '["all_industries"]', 'https://nepc.gov.ng/', 'Official source evaluated; not integrated in this milestone.'],
   ]
   const insert = database.prepare('INSERT OR IGNORE INTO source_registry (id, organization, title, source_url, adapter_key, source_type, integration_status, supported_countries, supported_industries, api_documentation_url, usage_notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
   for (const source of sources) insert.run(...source, now, now)
+  database.prepare("UPDATE source_registry SET supported_industries = '[\"all_industries\"]' WHERE id IN ('world_bank_wdi', 'un_comtrade', 'health_canada', 'uk_government', 'european_commission', 'nepc')").run()
+}
+
+function seedModuleCoverage(database: Db): void {
+  const now = new Date().toISOString()
+  const worldBank = database.prepare('INSERT OR IGNORE INTO source_module_coverage (source_id, module_key, industry_category_key, business_model, origin_country, destination_country, coverage_status, notes, created_at, updated_at) VALUES (?, ?, NULL, NULL, NULL, NULL, ?, ?, ?, ?)')
+  worldBank.run('world_bank_wdi', 'market_size_growth', 'partial', 'World Bank indicators provide general country-level economic context, not industry-specific market size.', now, now)
+  worldBank.run('world_bank_wdi', 'market_demand', 'partial', 'Country-level population and GDP context only; no product or service demand claim is made.', now, now)
 }
 
 export function closeDatabase(database: Db): void {

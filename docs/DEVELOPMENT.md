@@ -74,3 +74,13 @@ The client now distinguishes an unreachable API from a non-JSON HTTP response an
 - [x] No AWS resources, Amplify configuration, deployment or AI response simulation.
 
 The World Bank API documentation is available at https://datahelpdesk.worldbank.org/knowledgebase/articles/889392-about-the-indicators-api. Browser automation remains unavailable on this host because the installed Playwright Chromium package does not support `mac13`; no real-browser verification is claimed here.
+
+## Universal foundation expansion
+
+- [x] Additive industry category and business-model catalogs with stable keys.
+- [x] Structured classification fields on businesses and projects while preserving legacy fields.
+- [x] Legacy cosmetics/skincare records mapped to `beauty_personal_care` when clearly identifiable.
+- [x] Worldwide project country selection remains separate from research coverage.
+- [x] Module-level research coverage and relevance statuses.
+- [x] World Bank evidence generalized to `all_industries` with country-context limitations.
+- [x] Regression coverage for digital services, catalog endpoints and worldwide country pairs.

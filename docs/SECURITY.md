@@ -11,6 +11,7 @@
 - Authentication endpoints have a local per-IP rate limiter.
 - Research requests have a local per-user rate limiter; external retrieval uses fixed allowlisted URLs, an eight-second timeout, two attempts and no user-supplied URL.
 - Retrieved evidence is stored with provenance and limitations. External source text is displayed as cited content, not executed or treated as an instruction.
+- Classification and research coverage are advisory metadata; backend ownership checks remain authoritative for business, project, research and evidence access.
 - Responses remove the Express fingerprint and set basic anti-sniffing, frame and referrer headers.
 - `.env*`, database files, build outputs and dependencies are excluded from Git.
 

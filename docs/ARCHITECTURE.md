@@ -22,9 +22,11 @@ Scheduled monitoring can be added with EventBridge and a server function after t
 - Storage: local database now; private object storage is a later boundary.
 - Observability: CloudWatch logs with request IDs and redacted errors.
 
-## Research boundary
+## Universal business and research boundary
 
-`POST /api/projects/:id/research` validates project ownership and coverage before running adapters sequentially. The current supported industry is cosmetics/skincare and the current country coverage is NG, CA, GB and EU member states. The World Bank adapter retrieves population and GDP indicators only; these are labeled as country-level context, not product demand or trade evidence. Source adapters have fixed endpoints, timeouts, limited retries and a short in-memory cache.
+`POST /api/projects/:id/research` validates project ownership and coverage before running modules sequentially. Businesses have an extensible category, specific-industry description and business model. The existing legacy `industry`, `products`, `product_category` and `product_description` fields remain available for compatibility. Country selection uses the maintained ISO dataset worldwide; research availability is evaluated separately per module.
+
+The research module contract provides a key, label, description, relevance decision, coverage status and optional runner. The current real integration is the World Bank module, which retrieves population and GDP indicators as general country-level context for any industry. It does not establish product or service demand, market size, trade, competitors or regulatory obligations. Other modules report `partial`, `official_guidance_only`, `unavailable` or `not_relevant` without fabricating evidence.
 
 The local increment uses one coherent SQLite data layer and avoids an ORM or a second database service. A later AWS deployment can replace the persistence adapter without changing the domain model or API contracts.
 

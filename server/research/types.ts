@@ -7,12 +7,27 @@ export type SourceAdapter = {
   retrieve: (context: ResearchContext) => Promise<AdapterResult>
 }
 
+export type ModuleCoverageStatus = 'integrated' | 'partial' | 'official_guidance_only' | 'unavailable' | 'not_relevant'
+
+export type ResearchModule = {
+  key: string
+  label: string
+  description: string
+  relevance: (context: ResearchContext) => boolean
+  coverage: (context: ResearchContext) => ModuleCoverageStatus
+  run?: (context: ResearchContext) => Promise<AdapterResult>
+}
+
 export type ResearchContext = {
   originCode: string
   destinationCode: string
   industry: string
+  industryCategoryKey: string
+  businessModel: string
+  specificIndustry: string
   productCategory: string
   productDescription: string
+  offeringDescription: string
 }
 
 export type AdapterEvidence = {
@@ -31,6 +46,7 @@ export type AdapterEvidence = {
 }
 
 export type AdapterFinding = {
+  moduleKey?: string
   category: string
   title: string
   summary: string
@@ -41,6 +57,7 @@ export type AdapterFinding = {
 }
 
 export type AdapterResult = {
+  moduleKey?: string
   status: AdapterStatus
   findings: AdapterFinding[]
   errorMessage?: string

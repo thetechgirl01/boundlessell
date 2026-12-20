@@ -49,13 +49,13 @@ export const worldBankAdapter: SourceAdapter = {
           if (!row || row.value === undefined || row.value === null) continue
           const name = countryName(result.rows, countryCode); const value = new Intl.NumberFormat('en-US', { maximumFractionDigits: indicator.code === 'NY.GDP.MKTP.KD.ZG' ? 2 : 0 }).format(row.value)
           const unit = indicator.code === 'NY.GDP.MKTP.KD.ZG' ? '%' : indicator.code === 'NY.GDP.MKTP.CD' ? 'US$' : 'people'
-          const evidence = { sourceId: 'world_bank_wdi', sourcePassage: `${indicator.label} for ${name} in ${row.date ?? 'the reported period'}: ${value} ${unit}.`, dataReference: `${indicator.code}:${countryCode}:${row.date ?? 'unknown'}`, dataPeriod: row.date, countryApplicability: [countryCode], industryApplicability: ['cosmetics_and_skincare'], evidenceCategory: indicator.category, confidenceLabel: 'strong_supporting_evidence' as const, limitations: 'This is a country-level World Bank indicator. It is not a cosmetics-specific demand, trade or competitor measure.', sourceVersion: row.date, claimTitle: `${indicator.label}: ${name}`, claimSummary: `${value} ${unit} in ${row.date ?? 'the reported period'}.` }
-          findings.push({ category: indicator.category, title: `${indicator.label}: ${name}`, summary: evidence.claimSummary, findingType: 'verified', confidenceLabel: evidence.confidenceLabel, limitation: evidence.limitations, evidence: [evidence] })
+          const evidence = { sourceId: 'world_bank_wdi', sourcePassage: `${indicator.label} for ${name} in ${row.date ?? 'the reported period'}: ${value} ${unit}.`, dataReference: `${indicator.code}:${countryCode}:${row.date ?? 'unknown'}`, dataPeriod: row.date, countryApplicability: [countryCode], industryApplicability: ['all_industries'], evidenceCategory: indicator.category, confidenceLabel: 'strong_supporting_evidence' as const, limitations: 'This is a country-level World Bank indicator. It does not establish product or service demand, market size, trade activity, competitor share or regulatory obligations.', sourceVersion: row.date, claimTitle: `${indicator.label}: ${name}`, claimSummary: `${value} ${unit} in ${row.date ?? 'the reported period'}.` }
+          findings.push({ moduleKey: 'market_size_growth', category: indicator.category, title: `${indicator.label}: ${name}`, summary: evidence.claimSummary, findingType: 'verified', confidenceLabel: evidence.confidenceLabel, limitation: evidence.limitations, evidence: [evidence] })
         }
       }
-      return { status: 'success', findings, retrievalUrl: 'https://api.worldbank.org/v2/', httpStatus: 200, durationMs: Date.now() - started }
+      return { moduleKey: 'market_size_growth', status: 'success', findings, retrievalUrl: 'https://api.worldbank.org/v2/', httpStatus: 200, durationMs: Date.now() - started }
     } catch (error) {
-      return { status: error instanceof Error && error.name === 'AbortError' ? 'timeout' : 'failed', findings, errorMessage: error instanceof Error ? error.message : 'World Bank retrieval failed.', retrievalUrl: 'https://api.worldbank.org/v2/', durationMs: Date.now() - started }
+      return { moduleKey: 'market_size_growth', status: error instanceof Error && error.name === 'AbortError' ? 'timeout' : 'failed', findings, errorMessage: error instanceof Error ? error.message : 'World Bank retrieval failed.', retrievalUrl: 'https://api.worldbank.org/v2/', durationMs: Date.now() - started }
     }
   },
 }

@@ -1,8 +1,8 @@
 # Product requirements
 
-## Initial supported slice
+## Universal supported foundation
 
-The first meaningful workflow is a cosmetics/skincare business researching Nigeria → Canada. The UI supports additional destinations conceptually, but the product must show a clear unsupported or unverified state when evidence is not available.
+The product supports businesses across product, software, digital and professional-services models. Industry categories and business models are extensible, and project country selection is worldwide. The first live research integration is general World Bank country context; the product must show a clear module-level partial, guidance-only, unavailable or not-relevant state when evidence is not available.
 
 ## Evidence rules
 
