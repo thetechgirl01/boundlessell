@@ -6,7 +6,7 @@ Milestone 2 adds a local Node/Express API and SQLite persistence beside the exis
 
 ## Target state
 
-The data model is designed around tenant ownership: `User` → `Business` → `ExpansionProject`, `ResearchRun`, `EvidenceClaim`, `Requirement`, `Document`, `RoadmapTask` and `Report`. Milestone 3 implements `User`, `Business`, `Session`, `EmailVerificationToken`, `PasswordResetToken`, `ExpansionProject` and `ActiveProject` now, leaving research tables for later milestones.
+The data model is designed around tenant ownership: `User` → `Business` → `ExpansionProject`, `ResearchRun`, `EvidenceRecord`, `Requirement`, `Document`, `RoadmapTask` and `Report`. Milestone 4 adds `SourceRegistry`, `ResearchRun`, `ResearchFinding`, `EvidenceRecord`, `FindingEvidence` and `SourceRetrievalLog`. One server-side adapter currently calls the allowlisted World Bank Indicators API. The research engine persists partial results and missing-information findings instead of filling unsupported categories with guesses.
 
 Source retrieval and AI reasoning will be separate steps. Retrieval stores the source URL, title, relevant passage, retrieval timestamp and verification status. The model may summarize a stored passage, but it must not create a citation when retrieval failed.
 
@@ -21,6 +21,10 @@ Scheduled monitoring can be added with EventBridge and a server function after t
 - Server functions: retrieval adapters, validation, AI orchestration, reports and audit events.
 - Storage: local database now; private object storage is a later boundary.
 - Observability: CloudWatch logs with request IDs and redacted errors.
+
+## Research boundary
+
+`POST /api/projects/:id/research` validates project ownership and coverage before running adapters sequentially. The current supported industry is cosmetics/skincare and the current country coverage is NG, CA, GB and EU member states. The World Bank adapter retrieves population and GDP indicators only; these are labeled as country-level context, not product demand or trade evidence. Source adapters have fixed endpoints, timeouts, limited retries and a short in-memory cache.
 
 The local increment uses one coherent SQLite data layer and avoids an ORM or a second database service. A later AWS deployment can replace the persistence adapter without changing the domain model or API contracts.
 

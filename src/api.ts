@@ -2,6 +2,11 @@ export type User = { id: string; fullName: string; email: string; emailVerified:
 export type Business = { id: string; businessName: string; description: string; industry: string; businessType: string; website: string; country: string; location: string; products: string; stage: string; createdAt: string; updatedAt: string }
 export type ProjectStatus = 'planning' | 'active' | 'on_hold' | 'completed'
 export type Project = { id: string; businessId: string; businessName: string; projectName: string; description: string; originCountryCode: string; destinationCountryCode: string; originCountryName: string; destinationCountryName: string; countryPairIdentity: string; industry: string; productCategory: string; productDescription: string; expansionObjective: string; status: ProjectStatus; createdAt: string; updatedAt: string }
+export type ResearchCoverage = { supported: boolean; status: 'supported' | 'partial' | 'unsupported'; reason: string; supportedIndustry: string }
+export type ResearchFinding = { id: string; category: string; title: string; summary: string; findingType: string; confidenceLabel: string; limitation: string; createdAt: string; evidenceIds: string[] }
+export type EvidenceRecord = { id: string; findingId: string; sourceId: string; sourceOrganization: string; sourceTitle: string; sourceUrl: string; sourcePassage: string; dataReference: string; publicationDate: string | null; dataPeriod: string | null; retrievedAt: string; lastVerifiedAt: string | null; countryApplicability: string[]; industryApplicability: string[]; productApplicability: string; evidenceCategory: string; confidenceLabel: string; limitations: string; sourceVersion: string }
+export type Research = { id: string; projectId: string; status: string; coverageStatus: string; requestedAt: string; startedAt: string | null; completedAt: string | null; limitations: string; errorMessage: string | null; findings: ResearchFinding[]; evidence: EvidenceRecord[] }
+export type Source = { id: string; organization: string; title: string; sourceUrl: string; adapterKey: string | null; sourceType: string; integrationStatus: string; supportedCountries: string[]; supportedIndustries: string[]; apiDocumentationUrl: string | null; usageNotes: string; updatedAt: string }
 
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
   let response: Response
@@ -32,4 +37,16 @@ export function formatDate(value: string): string {
 
 export async function listProjects(): Promise<{ projects: Project[]; activeProjectId: string | null }> {
   return api('/api/projects')
+}
+
+export async function getSources(): Promise<{ sources: Source[] }> {
+  return api('/api/sources')
+}
+
+export async function getProjectResearch(projectId: string): Promise<{ coverage: ResearchCoverage; history: Research[] }> {
+  return api(`/api/projects/${projectId}/research`)
+}
+
+export async function runProjectResearch(projectId: string): Promise<{ research: Research; coverage: ResearchCoverage }> {
+  return api(`/api/projects/${projectId}/research`, { method: 'POST' })
 }

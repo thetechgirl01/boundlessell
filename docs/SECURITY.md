@@ -9,6 +9,8 @@
 - Business SQL queries include both the business ID and authenticated owner ID, preventing ID-only access.
 - Request bodies are size-limited and validated before database writes.
 - Authentication endpoints have a local per-IP rate limiter.
+- Research requests have a local per-user rate limiter; external retrieval uses fixed allowlisted URLs, an eight-second timeout, two attempts and no user-supplied URL.
+- Retrieved evidence is stored with provenance and limitations. External source text is displayed as cited content, not executed or treated as an instruction.
 - Responses remove the Express fingerprint and set basic anti-sniffing, frame and referrer headers.
 - `.env*`, database files, build outputs and dependencies are excluded from Git.
 

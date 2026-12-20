@@ -61,3 +61,16 @@ The `Not found.` message was caused by the project list request reaching an olde
 The registration route was traced through the full local stack. Express and SQLite were healthy: a clean request through `http://localhost:5173/api/auth/register` returned JSON `201 Created`, inserted the user, and returned a one-time verification path. The defect was in `src/api.ts`: it unconditionally called `response.json()` and converted any non-JSON response into `{}`, after which the UI displayed the generic `Something went wrong.` message. A stale or incorrectly started Vite process can return an HTML fallback instead of proxying `/api`, which triggered that masking behavior in the browser.
 
 The client now distinguishes an unreachable API from a non-JSON HTTP response and gives a safe startup/status message. Registration is atomic across the user and verification-token inserts, duplicate races return a clear `409`, and Express has a safe JSON error boundary. No stack traces, passwords or tokens are sent to the user.
+
+## Milestone 4 acceptance
+
+- [x] Source registry seeded with integration status and official source documentation links.
+- [x] Research run, finding, evidence and retrieval-log persistence with owner/project constraints.
+- [x] World Bank Indicators adapter with fixed endpoint, timeout, retry and short cache.
+- [x] Partial-result workflow with explicit missing-information findings for unintegrated categories.
+- [x] Protected research history/detail/run APIs and per-user research rate limit.
+- [x] Market intelligence screen with project scope, run history, source registry and evidence citations.
+- [x] Automated coverage, persistence, provenance, unsupported-scope and ownership regression tests.
+- [x] No AWS resources, Amplify configuration, deployment or AI response simulation.
+
+The World Bank API documentation is available at https://datahelpdesk.worldbank.org/knowledgebase/articles/889392-about-the-indicators-api. Browser automation remains unavailable on this host because the installed Playwright Chromium package does not support `mac13`; no real-browser verification is claimed here.

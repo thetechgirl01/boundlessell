@@ -11,6 +11,12 @@ Milestone 2 uses SQLite through `better-sqlite3`. The default database is `data/
 - `businesses`: business profile fields owned by a user. The owner foreign key and owner-scoped queries support multiple businesses per user.
 - `projects`: directional expansion projects owned by a user and attached to that user's business. It stores separate origin/destination codes and a canonical country-pair identity. Project names are unique per owner/business.
 - `active_projects`: one selected project per user, with cascade cleanup when a project is deleted.
+- `source_registry`: source metadata, adapter key, supported coverage and integration status.
+- `research_runs`: owner/project-scoped research requests, status, coverage status and limitations.
+- `research_findings`: categorized findings with explicit finding and confidence labels.
+- `evidence_records`: copied source metadata, passage/data reference, applicability, retrieval time and limitations.
+- `finding_evidence`: many-to-many links between findings and cited evidence.
+- `source_retrieval_logs`: adapter URL, outcome, HTTP status, timing and safe error message.
 
 Foreign keys are enabled and business/session/token rows are deleted when their user is deleted. No credentials or raw authentication tokens are persisted.
 

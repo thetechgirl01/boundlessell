@@ -4,6 +4,8 @@ import type { Db } from './db.js'
 import { createOpaqueToken, futureIso, hashPassword, hashToken, isFuture, nowIso, verifyPassword } from './security.js'
 import { normalizeBusiness, normalizeProject, stringValue, validateBusiness, validateProfile, validateProject, validateRegistration } from './validation.js'
 import { countryPairIdentity, getCountry, isCountryCode } from '../shared/countries.js'
+import { getResearchCoverage } from './research/coverage.js'
+import { runResearch } from './research/engine.js'
 
 type UserRow = { id: string; full_name: string; email: string; email_verified: number; created_at: string; updated_at: string }
 type AppOptions = { database: Db; isProduction?: boolean }
@@ -85,6 +87,16 @@ function getProject(database: Db, userId: string, projectId: string) {
   return database.prepare(`${projectSelect} WHERE p.id = ? AND p.owner_id = ?`).get(projectId, userId) as Record<string, string> | undefined
 }
 
+function publicSource(source: Record<string, string>) {
+  return { id: source.id, organization: source.organization, title: source.title, sourceUrl: source.source_url, adapterKey: source.adapter_key, sourceType: source.source_type, integrationStatus: source.integration_status, supportedCountries: JSON.parse(source.supported_countries || '[]'), supportedIndustries: JSON.parse(source.supported_industries || '[]'), apiDocumentationUrl: source.api_documentation_url, usageNotes: source.usage_notes, updatedAt: source.updated_at }
+}
+
+function publicResearch(database: Db, run: Record<string, string>) {
+  const findings = database.prepare('SELECT id, category, title, summary, finding_type, confidence_label, limitation, created_at FROM research_findings WHERE research_run_id = ? ORDER BY created_at ASC').all(run.id) as Record<string, string>[]
+  const evidence = database.prepare('SELECT e.id, e.source_id, e.source_organization, e.source_title, e.source_url, e.source_passage, e.data_reference, e.publication_date, e.data_period, e.retrieved_at, e.last_verified_at, e.country_applicability, e.industry_applicability, e.product_applicability, e.evidence_category, e.confidence_label, e.limitations, e.source_version, fe.finding_id FROM evidence_records e JOIN finding_evidence fe ON fe.evidence_id = e.id WHERE e.research_run_id = ? ORDER BY e.retrieved_at ASC').all(run.id) as Record<string, string>[]
+  return { id: run.id, projectId: run.project_id, status: run.status, coverageStatus: run.coverage_status, requestedAt: run.requested_at, startedAt: run.started_at, completedAt: run.completed_at, limitations: run.limitations, errorMessage: run.error_message, findings: findings.map((finding) => ({ id: finding.id, category: finding.category, title: finding.title, summary: finding.summary, findingType: finding.finding_type, confidenceLabel: finding.confidence_label, limitation: finding.limitation, createdAt: finding.created_at, evidenceIds: evidence.filter((item) => item.finding_id === finding.id).map((item) => item.id) })), evidence: evidence.map((item) => ({ id: item.id, findingId: item.finding_id, sourceId: item.source_id, sourceOrganization: item.source_organization, sourceTitle: item.source_title, sourceUrl: item.source_url, sourcePassage: item.source_passage, dataReference: item.data_reference, publicationDate: item.publication_date, dataPeriod: item.data_period, retrievedAt: item.retrieved_at, lastVerifiedAt: item.last_verified_at, countryApplicability: JSON.parse(item.country_applicability || '[]'), industryApplicability: JSON.parse(item.industry_applicability || '[]'), productApplicability: item.product_applicability, evidenceCategory: item.evidence_category, confidenceLabel: item.confidence_label, limitations: item.limitations, sourceVersion: item.source_version })) }
+}
+
 function errorResponse(response: Response, status: number, message: string, fields?: Record<string, string>) {
   return response.status(status).json({ error: message, ...(fields ? { fields } : {}) })
 }
@@ -92,6 +104,7 @@ function errorResponse(response: Response, status: number, message: string, fiel
 export function createApp({ database, isProduction = false }: AppOptions) {
   const app = express()
   const authAttempts = new Map<string, { count: number; resetAt: number }>()
+  const researchAttempts = new Map<string, { count: number; resetAt: number }>()
   const authRateLimit = (request: Request, response: Response, next: NextFunction) => {
     const key = request.ip || 'local'
     const now = Date.now()
@@ -215,6 +228,44 @@ export function createApp({ database, isProduction = false }: AppOptions) {
     const project = getProject(database, request.user!.id, stringValue(request.params.id))
     if (!project) return errorResponse(response, 404, 'Project not found.')
     return response.json({ project: publicProject(project) })
+  })
+
+  app.get('/api/sources', auth, (_request: AuthRequest, response) => {
+    const sources = database.prepare('SELECT id, organization, title, source_url, adapter_key, source_type, integration_status, supported_countries, supported_industries, api_documentation_url, usage_notes, updated_at FROM source_registry ORDER BY organization ASC').all() as Record<string, string>[]
+    return response.json({ sources: sources.map(publicSource) })
+  })
+
+  app.get('/api/projects/:id/research', auth, (request: AuthRequest, response) => {
+    const project = getProject(database, request.user!.id, stringValue(request.params.id))
+    if (!project) return errorResponse(response, 404, 'Project not found.')
+    const history = database.prepare('SELECT id, project_id, status, coverage_status, requested_at, started_at, completed_at, limitations, error_message FROM research_runs WHERE project_id = ? AND owner_id = ? ORDER BY requested_at DESC').all(project.id, request.user!.id) as Record<string, string>[]
+    return response.json({ coverage: getResearchCoverage(project.origin_country_code, project.destination_country_code, project.industry), history: history.map((run) => publicResearch(database, run)) })
+  })
+
+  app.get('/api/projects/:id/research/:researchId', auth, (request: AuthRequest, response) => {
+    const project = getProject(database, request.user!.id, stringValue(request.params.id))
+    if (!project) return errorResponse(response, 404, 'Project not found.')
+    const run = database.prepare('SELECT id, project_id, status, coverage_status, requested_at, started_at, completed_at, limitations, error_message FROM research_runs WHERE id = ? AND project_id = ? AND owner_id = ?').get(stringValue(request.params.researchId), project.id, request.user!.id) as Record<string, string> | undefined
+    if (!run) return errorResponse(response, 404, 'Research run not found.')
+    return response.json({ research: publicResearch(database, run), coverage: getResearchCoverage(project.origin_country_code, project.destination_country_code, project.industry) })
+  })
+
+  app.post('/api/projects/:id/research', auth, async (request: AuthRequest, response) => {
+    const project = getProject(database, request.user!.id, stringValue(request.params.id))
+    if (!project) return errorResponse(response, 404, 'Project not found.')
+    const now = Date.now()
+    const current = researchAttempts.get(request.user!.id)
+    if (!current || current.resetAt <= now) researchAttempts.set(request.user!.id, { count: 1, resetAt: now + 15 * 60 * 1000 })
+    else current.count += 1
+    if (researchAttempts.get(request.user!.id)!.count > 5) return response.status(429).json({ error: 'Research is limited to five runs every 15 minutes. Try again later.' })
+    try {
+      const result = await runResearch(database, { ownerId: request.user!.id, project })
+      const run = database.prepare('SELECT id, project_id, status, coverage_status, requested_at, started_at, completed_at, limitations, error_message FROM research_runs WHERE id = ? AND owner_id = ?').get(result.runId, request.user!.id) as Record<string, string>
+      return response.status(201).json({ research: publicResearch(database, run), coverage: result.coverage })
+    } catch (error) {
+      console.error('[research.run] request failed:', error instanceof Error ? error.message : 'unknown error')
+      return errorResponse(response, 502, 'Research could not be completed. No unsupported claim was saved.')
+    }
   })
 
   app.post('/api/projects', auth, (request: AuthRequest, response) => {

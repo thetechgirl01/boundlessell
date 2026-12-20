@@ -20,3 +20,12 @@ Project status values are `planning`, `active`, `on_hold` and `completed`. Count
 ## Safe errors
 
 Validation errors return `400` with a safe `error` and optional `fields` object. Duplicate project names per business return `409`. Missing ownership or resources return `404`; unauthenticated calls return `401`. Internal failures return a generic `500` response and log only a safe server-side message.
+
+## Market intelligence
+
+- `GET /api/sources` — list the source registry and each source's current integration status.
+- `GET /api/projects/:id/research` — return owned-project coverage and saved research history.
+- `GET /api/projects/:id/research/:researchId` — return one owned research run with findings and evidence.
+- `POST /api/projects/:id/research` — run supported server-side adapters and persist a partial or failed result. Research is limited to five runs per user per 15 minutes.
+
+The current integrated adapter is `world_bank_wdi`. Its evidence is country-level economic context and is not a product-specific trade, demand, competitor or regulatory conclusion. Unsupported scope returns a saved failed run with a limitation rather than a fabricated result.
