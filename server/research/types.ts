@@ -32,6 +32,7 @@ export type ResearchContext = {
 
 export type AdapterEvidence = {
   sourceId: string
+  sourceUrl?: string
   sourcePassage: string
   dataReference: string
   dataPeriod?: string

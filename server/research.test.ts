@@ -42,6 +42,7 @@ describe('market intelligence research', () => {
     assert.equal(run.body.research.coverageStatus, 'partial')
     assert.ok(run.body.research.evidence.length > 0)
     assert.equal(run.body.research.evidence[0].sourceId, 'world_bank_wdi')
+    assert.match(run.body.research.evidence[0].sourceUrl, /api\.worldbank\.org\/v2\/country\//)
     assert.match(run.body.research.evidence[0].sourcePassage, /Test country/)
     assert.ok(run.body.research.findings.some((finding: { findingType: string }) => finding.findingType === 'missing_information'))
     const history = await agent.get(`/api/projects/${projectId}/research`)
